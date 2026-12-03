@@ -127,10 +127,8 @@
 	return TRUE
 
 /obj/item/borg/stun/tanya
-	ignore_melee_block = TRUE
 
 /obj/item/melee/energy/blade/hardlight/tanya
-	ignore_melee_block = TRUE
 
 /obj/item/restraints/handcuffs/cable/zipties/tanya
 

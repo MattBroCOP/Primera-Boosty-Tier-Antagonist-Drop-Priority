@@ -7,15 +7,8 @@
 	key = "а"
 
 /datum/saymode/tanya_network/can_be_used_by(mob/living/user)
-	if(istype(user, /mob/living/basic/tanya_operator))
-		var/mob/living/basic/tanya_operator/operator = user
-		var/obj/machinery/tanya_relay/relay = operator.tanya_ref?.resolve()
-		return relay?.can_operate(user)
-	if(istype(user, /mob/living/basic/tanya_droid))
-		var/mob/living/basic/tanya_droid/unit = user
-		var/obj/machinery/tanya_relay/relay = unit.tanya_ref?.resolve()
-		return relay?.reaches(unit)
-	return FALSE
+	// Consume the message even if the relay is unreachable so it cannot fall through to local speech.
+	return istype(user, /mob/living/basic/tanya_operator) || istype(user, /mob/living/basic/tanya_droid)
 
 /datum/saymode/tanya_network/handle_message(mob/living/user, message, list/spans = list(), datum/language/language, list/message_mods = list())
 	if(!can_be_used_by(user))
@@ -25,12 +18,18 @@
 	var/command_voice = TRUE
 	if(istype(user, /mob/living/basic/tanya_droid))
 		var/mob/living/basic/tanya_droid/unit = user
-		relay = unit.tanya_ref.resolve()
+		relay = unit.tanya_ref?.resolve()
+		if(!relay?.reaches(unit))
+			to_chat(user, span_warning("Реле недоступно."))
+			return SAYMODE_MESSAGE_HANDLED
 		label = unit.network_name()
 		command_voice = istype(unit, /mob/living/basic/tanya_droid/commander)
 	else
 		var/mob/living/basic/tanya_operator/operator = user
-		relay = operator.tanya_ref.resolve()
+		relay = operator.tanya_ref?.resolve()
+		if(!relay?.can_operate(operator))
+			to_chat(user, span_warning("Реле недоступно."))
+			return SAYMODE_MESSAGE_HANDLED
 	var/speech_class = command_voice ? "changeling [SPAN_COMMAND]" : "changeling"
 	var/text = "<span class='[speech_class]' style='color: #ff69d9'><b>Сеть · [label]:</b> [capitalize_word(trim(message))]</span>"
 	var/list/mob/recipients = relay.network_recipients()

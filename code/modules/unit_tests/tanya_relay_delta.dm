@@ -233,29 +233,31 @@
 	TEST_ASSERT_EQUAL(unit.get_brute_loss(), 12, "Dead bodies cannot regenerate.")
 	TEST_ASSERT_EQUAL(unit.stat, DEAD, "Regeneration cannot implicitly revive a body.")
 
-/// Defense callbacks must be bypassed only by the two integrated melee modules.
-/datum/unit_test/tanya_relay_guaranteed_melee
+/// Both integrated melee modules must respect the target's defense callbacks.
+/datum/unit_test/tanya_relay_melee_block
 	var/block_calls = 0
 
-/datum/unit_test/tanya_relay_guaranteed_melee/proc/block_attack()
+/datum/unit_test/tanya_relay_melee_block/proc/block_attack()
 	SIGNAL_HANDLER
 	block_calls++
 	return SUCCESSFUL_BLOCK
 
-/datum/unit_test/tanya_relay_guaranteed_melee/Run()
+/datum/unit_test/tanya_relay_melee_block/Run()
 	var/turf/home = run_loc_floor_bottom_left
 	var/mob/living/basic/tanya_droid/assault/unit = allocate(/mob/living/basic/tanya_droid/assault, home)
 	var/mob/living/carbon/human/patient = allocate(/mob/living/carbon/human/consistent, get_step(home, NORTH))
 	RegisterSignal(patient, COMSIG_LIVING_CHECK_BLOCK, PROC_REF(block_attack))
-	var/obj/item/normal = allocate(/obj/item/melee/energy/sword)
-	TEST_ASSERT(patient.check_block(normal, 30) & SUCCESSFUL_BLOCK, "Ordinary weapons must still call native defense.")
-	TEST_ASSERT_EQUAL(block_calls, 1, "The fixture must exercise the defense callback.")
 	unit.set_combat_mode(TRUE)
 	var/obj/item/blade = locate(/obj/item/melee/energy/blade/hardlight/tanya) in unit.modules
 	TEST_ASSERT(unit.select_module(blade), "The blade must equip.")
 	unit.ClickOn(patient, "")
-	TEST_ASSERT(patient.get_total_damage() > 0, "The native blade attack must land through the defense callback.")
-	TEST_ASSERT_EQUAL(block_calls, 1, "Integrated blade attacks must not invoke dodge or block defenses.")
+	TEST_ASSERT_EQUAL(patient.get_total_damage(), 0, "A successful block must stop the blade's damage.")
+	TEST_ASSERT_EQUAL(block_calls, 1, "The blade must reach the defense callback.")
+	var/obj/item/borg/stun/shock_arm = locate(/obj/item/borg/stun/tanya) in unit.modules
+	TEST_ASSERT(unit.select_module(shock_arm), "The shock arm must equip.")
+	shock_arm.attack(patient, unit)
+	TEST_ASSERT_EQUAL(patient.get_stamina_loss(), 0, "A successful block must stop the shock.")
+	TEST_ASSERT_EQUAL(block_calls, 2, "The shock arm must reach the defense callback.")
 
 /// A treatable corpse must pass can_defib before the effect, not only after healing its injuries.
 /datum/unit_test/tanya_relay_tissue_reanimation/Run()
@@ -292,3 +294,48 @@
 	TEST_ASSERT(!heal.Activate(patient), "A patient moved by a vetoing signal must not be healed remotely.")
 	TEST_ASSERT_EQUAL(patient.get_brute_loss(), 40, "A stale medical click must leave damage intact.")
 	TEST_ASSERT_EQUAL(heal.next_use_time, 0, "A vetoed, out-of-range application must not consume cooldown.")
+
+/// Defibrillator Grasp still wakes the changeling when a medical drone supplies the shock.
+/datum/unit_test/tanya_relay_defib_grasp/Run()
+	var/turf/home = run_loc_floor_bottom_left
+	var/mob/living/basic/tanya_droid/medic/unit = allocate(/mob/living/basic/tanya_droid/medic, home)
+	var/mob/living/carbon/human/patient = allocate(/mob/living/carbon/human/consistent, get_step(home, NORTH))
+	var/datum/action/changeling/defib_grasp/grasp = allocate(/datum/action/changeling/defib_grasp)
+	grasp.on_purchase(patient)
+	patient.adjust_oxy_loss(220)
+	patient.death()
+	TEST_ASSERT(patient.can_defib() & DEFIB_REVIVABLE_STATES, "The corpse must pass the native defibrillation check.")
+	var/datum/action/cooldown/tanya_heal/heal = locate() in unit.actions
+	heal.Activate(patient)
+	var/deadline = world.time + 2 SECONDS
+	UNTIL(patient.stat != DEAD || world.time >= deadline)
+	TEST_ASSERT(patient.stat != DEAD, "The grasp reaction must revive the changeling without paddles.")
+	TEST_ASSERT_EQUAL(patient.get_total_damage(), 0, "The grasp must replace regular revival with full healing.")
+	TEST_ASSERT(unit.IsStun(), "The grasp reaction must still retaliate against the drone.")
+
+/// A lost private link must end the message before it reaches nearby listeners.
+/datum/unit_test/tanya_relay_offline_network
+	var/heard_count = 0
+
+/datum/unit_test/tanya_relay_offline_network/proc/on_hear()
+	SIGNAL_HANDLER
+	heard_count++
+
+/datum/unit_test/tanya_relay_offline_network/Run()
+	var/turf/home = run_loc_floor_bottom_left
+	var/obj/machinery/tanya_relay/relay = allocate(/obj/machinery/tanya_relay, home)
+	var/obj/item/tanya_chassis/chassis = allocate(/obj/item/tanya_chassis, relay)
+	TEST_ASSERT(relay.launch(chassis, get_step(home, NORTH), null, null), "The test droid must deploy.")
+	var/mob/living/basic/tanya_droid/unit = relay.droids[1]
+	allocated += unit
+	TEST_ASSERT(relay.reaches(unit), "The droid must start connected.")
+	relay.moveToNullspace()
+	TEST_ASSERT(!relay.reaches(unit), "Moving the relay off the map must sever the link.")
+	var/mob/living/carbon/human/listener = allocate(/mob/living/carbon/human/consistent, get_step(unit, EAST))
+	listener.mock_client = allocate(/datum/client_interface)
+	RegisterSignal(listener, COMSIG_MOVABLE_HEAR, PROC_REF(on_hear))
+	unit.say("Audible", ignore_spam = TRUE)
+	TEST_ASSERT_EQUAL(heard_count, 1, "The nearby listener must hear ordinary speech.")
+	unit.say(":f Private", ignore_spam = TRUE)
+	unit.say(":а Private", ignore_spam = TRUE)
+	TEST_ASSERT_EQUAL(heard_count, 1, "Both private prefixes must stay silent with no relay link.")

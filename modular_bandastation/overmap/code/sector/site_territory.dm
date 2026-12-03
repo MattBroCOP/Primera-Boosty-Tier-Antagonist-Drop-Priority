@@ -147,4 +147,5 @@
 	var/area/deck = get_area(tile)
 	return deck && !istype(deck, /area/shuttle) && !(deck.area_flags & (NOTELEPORT | LOCAL_TELEPORT)) \
 		&& !(locate(/obj/effect/pod_landingzone/relay_payload) in tile) \
+		&& !(locate(/obj/effect/pod_landingzone/tanya_payload) in tile) \
 		&& !tile.is_blocked_turf(exclude_mobs = exclude_mobs, ignore_atoms = ignore_pod ? list(ignore_pod) : null)

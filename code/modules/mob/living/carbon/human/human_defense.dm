@@ -79,9 +79,6 @@
 	return FALSE
 
 /mob/living/carbon/human/check_block(atom/hit_by, damage, attack_text = "атаку", attack_type = MELEE_ATTACK, armour_penetration = 0, damage_type = BRUTE)
-	var/obj/item/weapon = hit_by
-	if(attack_type == MELEE_ATTACK && istype(weapon) && weapon.ignore_melee_block)
-		return FAILED_BLOCK
 	. = ..()
 	if(. == SUCCESSFUL_BLOCK)
 		return SUCCESSFUL_BLOCK

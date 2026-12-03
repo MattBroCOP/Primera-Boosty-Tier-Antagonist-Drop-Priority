@@ -79,6 +79,10 @@
 	TEST_ASSERT(istype(pod) && passenger.in_transit, "The droid must travel in the native supply pod.")
 	TEST_ASSERT_EQUAL(pod.style, /datum/pod_style/centcom, "The capsule must use the Nanotrasen style.")
 	TEST_ASSERT(pod.fallingSound && !pod.effectQuiet && !(pod.pod_flags & FIRST_SOUNDS), "The capsule must use its normal sound sequence.")
+	TEST_ASSERT(!overmap_drop_turf(destination), "The incoming Tanya pod must reserve its landing tile.")
+	var/obj/item/tanya_chassis/second_stock = allocate(/obj/item/tanya_chassis, centcom)
+	TEST_ASSERT(!centcom.launch(second_stock, destination, station_pod = TRUE), "A second pod must wait for the landing tile to clear.")
+	TEST_ASSERT_EQUAL(second_stock.loc, centcom, "A rejected pod launch must keep its chassis in storage.")
 	var/deadline = world.time + 12 SECONDS
 	UNTIL(!passenger.in_transit || world.time >= deadline)
 	TEST_ASSERT_EQUAL(passenger.loc, destination, "The native landing and opening timers must deliver the droid to the chosen tile.")

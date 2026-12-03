@@ -942,9 +942,6 @@
 	to_chat(shover, span_danger("Вы толкаете [declent_ru(ACCUSATIVE)][weapon ? " с помощью [weapon.declent_ru(GENITIVE)]" : ""]!"))
 
 /mob/living/proc/check_block(atom/hit_by, damage, attack_text = "атаку", attack_type = MELEE_ATTACK, armour_penetration = 0, damage_type = BRUTE, attack_flag, atom/attack_origin)
-	var/obj/item/weapon = hit_by
-	if(attack_type == MELEE_ATTACK && istype(weapon) && weapon.ignore_melee_block)
-		return FAILED_BLOCK
 	if(SEND_SIGNAL(src, COMSIG_LIVING_CHECK_BLOCK, hit_by, damage, attack_text, attack_type, armour_penetration, damage_type, attack_flag, attack_origin) & SUCCESSFUL_BLOCK)
 		return SUCCESSFUL_BLOCK
 
