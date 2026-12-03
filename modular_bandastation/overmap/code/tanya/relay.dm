@@ -78,6 +78,7 @@
 
 /obj/machinery/tanya_relay/Destroy()
 	clear_camera()
+	normandy_cameras.Cut()
 	for(var/datum/weakref/reference as anything in hostile_targets.Copy())
 		unmark_hostile(reference)
 	for(var/mob/living/basic/tanya_droid/unit as anything in droids.Copy())

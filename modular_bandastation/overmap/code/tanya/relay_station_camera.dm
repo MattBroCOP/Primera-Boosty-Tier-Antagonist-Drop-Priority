@@ -91,7 +91,7 @@
 
 /datum/action/innate/tanya_cameras
 	name = "Камеры"
-	desc = "Сначала камеры отряда, затем камеры станции. Просмотр не занимает корпус."
+	desc = "Открыть камеры отряда, станции и подключённых передатчиков."
 	button_icon = 'modular_bandastation/overmap/icons/droid_relay_actions.dmi'
 	button_icon_state = "panel"
 
@@ -104,6 +104,10 @@
 	for(var/mob/living/basic/tanya_droid/unit as anything in relay.droids)
 		if(relay.reaches(unit) && !unit.is_blind())
 			choices["Дроиды · [unit.network_name()]"] = unit
+	for(var/obj/item/tanya_normandy_camera/source as anything in relay.normandy_cameras)
+		if(source.transmission_turf(relay))
+			var/label = choices[source.feed_name] ? "[source.feed_name] · [length(choices) + 1]" : source.feed_name
+			choices[label] = source
 	for(var/obj/machinery/camera/camera as anything in SScameras.cameras)
 		if(relay.valid_station_camera(camera))
 			choices["Камеры станции · [camera.c_tag || camera.name] · [length(choices) + 1]"] = camera
@@ -118,3 +122,5 @@
 		relay.set_camera(source)
 	else if(istype(source, /obj/machinery/camera))
 		relay.set_station_camera(source)
+	else if(istype(source, /obj/item/tanya_normandy_camera))
+		relay.set_normandy_camera(source)

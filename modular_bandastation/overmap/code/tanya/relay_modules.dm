@@ -414,8 +414,8 @@
 /datum/action/cooldown/tanya_grasp
 	name = "Манипулятор"
 	desc = "Захватывает предмет рядом с дроном и удерживает его в руке. Нажмите ещё раз, чтобы положить предмет на пол."
-	button_icon = 'icons/mob/silicon/robot_items.dmi'
-	button_icon_state = "borg_hardware_apparatus"
+	button_icon = 'modular_bandastation/overmap/icons/tanya_grasp.dmi'
+	button_icon_state = "grasp"
 	check_flags = AB_CHECK_CONSCIOUS | AB_CHECK_INCAPACITATED
 	click_to_activate = TRUE
 

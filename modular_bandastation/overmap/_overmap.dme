@@ -112,6 +112,7 @@
 #include "code/relay/relay_admin.dm"
 
 #include "code/tanya/relay_admin.dm"
+#include "code/tanya/normandy_camera.dm"
 #include "code/tanya/relay_camera.dm"
 #include "code/tanya/relay_combat.dm"
 #include "code/tanya/relay_communications.dm"

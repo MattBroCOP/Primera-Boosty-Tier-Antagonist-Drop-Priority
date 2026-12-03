@@ -632,7 +632,7 @@ export function TanyaRelay() {
             ))}
             {!data.units.length && <p>Нет подключённых дроидов.</p>}
           </Section>
-          <Section title="Камеры станции">
+          <Section title="Камеры станции и передатчики">
             {(data.stationCameras || []).map((camera) => (
               <RelayButton
                 key={camera.id}

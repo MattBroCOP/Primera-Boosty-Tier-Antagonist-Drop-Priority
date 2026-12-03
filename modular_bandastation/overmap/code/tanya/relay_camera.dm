@@ -75,6 +75,7 @@
 			return FALSE
 		relay.cancel_click_order()
 	COOLDOWN_START(src, pan_cooldown, 0.1 SECONDS)
+	relay.normandy_camera_ref = null
 	setLoc(destination)
 	refresh_fog()
 	return TRUE
@@ -87,6 +88,7 @@
 	if(!relay.can_operate(user) || user.client?.eye != src)
 		relay.clear_camera()
 		return PROCESS_KILL
+	relay.update_normandy_camera()
 	refresh_fog()
 
 /// Camera bounds on one deck, including any tiles obscured by the fog.
@@ -212,6 +214,7 @@
 	if(!destination || !can_operate(operator))
 		return
 	station_camera_ref = null
+	normandy_camera_ref = null
 	viewing = null
 	if(!camera_eye)
 		camera_eye = new(destination, src)
@@ -224,6 +227,7 @@
 /// Return the operator to their stationary body and clear any in-world click mode.
 /obj/machinery/tanya_relay/proc/clear_camera()
 	station_camera_ref = null
+	normandy_camera_ref = null
 	viewing = null
 	cancel_click_order()
 	if(camera_eye)
@@ -266,6 +270,15 @@
 /// Keep station cameras and connected droids in the same private network.
 /obj/machinery/tanya_relay/proc/network_camera_coverage(list/bounds, z_level)
 	var/list/turf/covered = station_camera_coverage(bounds, z_level)
+	for(var/obj/item/tanya_normandy_camera/source as anything in normandy_cameras)
+		var/turf/origin = source.transmission_turf(src)
+		if(origin?.z != z_level \
+			|| !ISINRANGE(origin.x, bounds[1] - MAX_CAMERA_RANGE, bounds[3] + MAX_CAMERA_RANGE) \
+			|| !ISINRANGE(origin.y, bounds[2] - MAX_CAMERA_RANGE, bounds[4] + MAX_CAMERA_RANGE))
+			continue
+		for(var/turf/tile in view(MAX_CAMERA_RANGE, origin))
+			if(tile.z == z_level && ISINRANGE(tile.x, bounds[1], bounds[3]) && ISINRANGE(tile.y, bounds[2], bounds[4]))
+				covered[tile] = TRUE
 	for(var/mob/living/basic/tanya_droid/unit as anything in droids)
 		if(unit.z != z_level || !reaches(unit) || unit.is_blind() \
 			|| !ISINRANGE(unit.x, bounds[1] - MAX_CAMERA_RANGE, bounds[3] + MAX_CAMERA_RANGE) \
@@ -277,6 +290,10 @@
 	return covered
 
 /obj/machinery/tanya_relay/proc/has_camera_source(z_level)
+	for(var/obj/item/tanya_normandy_camera/source as anything in normandy_cameras)
+		var/turf/origin = source.transmission_turf(src)
+		if(origin?.z == z_level)
+			return TRUE
 	for(var/mob/living/basic/tanya_droid/unit as anything in droids)
 		if(unit.z == z_level && reaches(unit) && !unit.is_blind())
 			return TRUE
