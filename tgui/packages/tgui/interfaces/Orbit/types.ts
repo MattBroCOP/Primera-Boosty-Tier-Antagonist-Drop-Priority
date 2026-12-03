@@ -20,6 +20,7 @@ export type OrbitData = {
   ghosts: Observable[];
   misc: Observable[];
   npcs: Observable[];
+  delta_droids: Observable[];
   // BANDASTATION ADD - SSD INDICATOR
   ssds: Observable[];
   orbiting: Observable | null;

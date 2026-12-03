@@ -60,6 +60,10 @@ export function OrbitContent(props) {
       content: data.npcs,
       title: 'NPCs',
     },
+    {
+      content: data.delta_droids || [],
+      title: 'Delta-817',
+    },
     // BANDASTATION ADD START - SSD INDICATOR
     {
       content: data.ssds,

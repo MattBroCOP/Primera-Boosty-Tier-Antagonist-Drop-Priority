@@ -70,6 +70,7 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
 	var/list/ghosts = list()
 	var/list/misc = list()
 	var/list/npcs = list()
+	var/list/delta_droids = list()
 	// BANDASTATION ADD - SSD INDICATOR
 	var/list/ssds = list()
 
@@ -85,6 +86,27 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
 
 		if (is_admin)
 			serialized["ckey"] = mob_poi.ckey
+
+		if(istype(mob_poi, /mob/living/basic/tanya_operator))
+			var/mob/living/basic/tanya_operator/operator = mob_poi
+			serialized += get_living_data(operator)
+			serialized["full_name"] = operator.name
+			delta_droids += list(serialized)
+			continue
+
+		if(istype(mob_poi, /mob/living/basic/tanya_droid))
+			var/mob/living/basic/tanya_droid/droid = mob_poi
+			serialized += get_living_data(droid)
+			var/status = "Автономный"
+			if(droid.stat == DEAD)
+				status = "Мёртв"
+			else if(droid.client)
+				status = "Под управлением"
+			else if(droid.mind || droid.key)
+				status = "ССД"
+			serialized["full_name"] = "[droid.network_name()] · [status]"
+			delta_droids += list(serialized)
+			continue
 
 		if(mob_poi.GetComponent(/datum/component/deadchat_control))
 			deadchat_controlled += list(serialized)
@@ -157,6 +179,7 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
 		"ghosts" = ghosts,
 		"misc" = misc,
 		"npcs" = npcs,
+		"delta_droids" = delta_droids,
 		"can_observe" = !HAS_TRAIT(user, TRAIT_NO_OBSERVE),
 		"ssds" = ssds, // BANDASTATION ADD - SSD INDICATOR,
 	)
@@ -310,6 +333,10 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
  */
 /datum/orbit_menu/proc/validate_mob_poi(datum/point_of_interest/mob_poi/potential_poi)
 	var/mob/potential_mob_poi = potential_poi.target
+	if(istype(potential_mob_poi, /mob/living/basic/tanya_operator))
+		return potential_poi.validate()
+	if(istype(potential_mob_poi, /mob/living/basic/tanya_droid))
+		return isturf(potential_mob_poi.loc) && potential_poi.validate()
 	if(!potential_mob_poi.mind && !potential_mob_poi.ckey)
 		if(!mob_allowed_typecache)
 			mob_allowed_typecache = typecacheof(list(

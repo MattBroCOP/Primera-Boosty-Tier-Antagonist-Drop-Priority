@@ -23719,6 +23719,20 @@
 	},
 /turf/open/floor/iron,
 /area/centcom/central_command_areas/planetary_port)
+"aak" = (
+/obj/structure/tanya_material_conduit{
+	dir = 4
+	},
+/obj/machinery/tanya_relay/centcom,
+/turf/open/floor/iron,
+/area/centcom/central_command_areas/ferry)
+"aal" = (
+/obj/structure/tanya_material_conduit{
+	dir = 4
+	},
+/obj/machinery/tanya_fabricator,
+/turf/open/floor/iron,
+/area/centcom/central_command_areas/ferry)
 
 (1,1,1) = {"
 aTJ
@@ -83035,7 +83049,7 @@ aaa
 ahU
 amD
 amD
-amD
+aak
 amD
 aUp
 ayF
@@ -83292,7 +83306,7 @@ aIl
 ahU
 aIl
 amD
-amD
+aal
 amD
 axn
 ayF

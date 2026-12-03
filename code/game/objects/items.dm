@@ -1,5 +1,7 @@
 /// Anything you can pick up and hold.
 /obj/item
+	/// A guaranteed melee hit still checks reach, armor, and effect immunities.
+	var/ignore_melee_block = FALSE
 	name = "item"
 	icon = 'icons/obj/anomaly.dmi'
 	abstract_type = /obj/item
