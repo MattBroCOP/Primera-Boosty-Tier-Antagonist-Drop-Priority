@@ -132,47 +132,41 @@ export function Tasks(props: {
           )}
         </Box>
       ) : (
-        <Stack vertical>
+        <div>
           {visible.map((row) => (
-            <Stack.Item key={row.id}>
-              <button
-                type="button"
-                className="CommandTabletRecords__task"
-                id={`tablet-task-${row.id}`}
-                onClick={(event) => {
-                  savePosition(event.currentTarget);
-                  setSelected(row.id);
-                }}
-              >
-                <span>
-                  <strong>{row.title}</strong>
+            <button
+              type="button"
+              key={row.id}
+              className="CommandTabletRecords__task"
+              id={`tablet-task-${row.id}`}
+              onClick={(event) => {
+                savePosition(event.currentTarget);
+                setSelected(row.id);
+              }}
+            >
+              <span>
+                <strong>{row.title}</strong>
+                <span className="CommandTabletRecords__meta">
+                  №{row.id} · {employee ? `От ${row.author}` : row.target}
+                  {employee &&
+                    (row.assignees?.length ?? 0) > 1 &&
+                    ` · ${row.target}`}
+                </span>
+              </span>
+              <span>
+                <Status value={row.status} states={taskStates} />
+                {(row.priority === 'urgent' || row.deadline) && (
                   <span className="CommandTabletRecords__meta">
-                    №{row.id} · {employee ? `От ${row.author}` : row.target}
-                    {employee &&
-                      (row.assignees?.length ?? 0) > 1 &&
-                      ` · ${row.target}`}
+                    {[row.priority === 'urgent' && 'Срочное', row.deadline]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
-                </span>
-                <span className="CommandTabletRecords__state">
-                  <Status value={row.status} states={taskStates} />
-                  <Icon
-                    ml={0.5}
-                    color="label"
-                    name="chevron-right"
-                    size={0.8}
-                  />
-                  {(row.priority === 'urgent' || row.deadline) && (
-                    <span className="CommandTabletRecords__meta">
-                      {[row.priority === 'urgent' && 'Срочное', row.deadline]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  )}
-                </span>
-              </button>
-            </Stack.Item>
+                )}
+              </span>
+              <Icon color="label" name="chevron-right" aria-hidden="true" />
+            </button>
           ))}
-        </Stack>
+        </div>
       )}
     </Section>
   );
@@ -436,21 +430,23 @@ function TaskDetail(props: { task: Task; close: () => void }) {
         {task.deadline && (
           <LabeledList.Item label="Срок">{task.deadline}</LabeledList.Item>
         )}
-        {!!task.description && (
-          <LabeledList.Item label="Описание">
-            <Box style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {task.description}
-            </Box>
-          </LabeledList.Item>
-        )}
-        {task.comment && (
-          <LabeledList.Item label="Последний комментарий">
-            <Box style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {task.comment}
-            </Box>
-          </LabeledList.Item>
-        )}
       </LabeledList>
+      {(!!task.description || !!task.comment) && (
+        <dl className="CommandTabletRecords__notes">
+          {!!task.description && (
+            <>
+              <dt>Описание</dt>
+              <dd>{task.description}</dd>
+            </>
+          )}
+          {!!task.comment && (
+            <>
+              <dt>Последний комментарий</dt>
+              <dd>{task.comment}</dd>
+            </>
+          )}
+        </dl>
+      )}
       {(report || manage) && (
         <Box mt={2}>
           <TextArea
@@ -459,6 +455,7 @@ function TaskDetail(props: { task: Task; close: () => void }) {
             maxLength={600}
             value={comment}
             onChange={setComment}
+            aria-label="Комментарий к поручению"
             placeholder="Результат, препятствие или причина изменения"
           />
           <Box mt={1}>

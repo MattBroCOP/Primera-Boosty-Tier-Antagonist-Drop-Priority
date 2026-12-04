@@ -195,12 +195,14 @@ export function History(props: {
               fluid
               value={query}
               aria-label="Поиск по журналу"
+              aria-description="Операция, участник, основание или номер"
               onChange={(value) => updateFilter('query', value)}
-              placeholder="Операция, участник, основание или номер"
+              placeholder="Поиск по журналу"
             />
             <Button
               icon="sliders"
               selected={filtersOpen}
+              aria-expanded={filtersOpen}
               onClick={() => setFiltersOpen(!filtersOpen)}
             >
               Фильтры{activeFilters > 0 && ` · ${activeFilters}`}
@@ -285,7 +287,7 @@ export function History(props: {
             <Table.Cell header color="label" pb={0.75}>
               Время
             </Table.Cell>
-            <Table.Cell header color="label" pb={0.75} pl={1}>
+            <Table.Cell header color="label" pb={0.75}>
               Операция
             </Table.Cell>
             {showMoney && (
@@ -294,7 +296,6 @@ export function History(props: {
                 className="CommandTabletRecords__moneyHeader"
                 color="label"
                 pb={0.75}
-                pl={1}
                 textAlign="right"
               >
                 Сумма
@@ -306,7 +307,6 @@ export function History(props: {
                 className="CommandTabletRecords__moneyHeader"
                 color="label"
                 pb={0.75}
-                pl={1}
                 textAlign="right"
               >
                 Остаток
@@ -325,11 +325,28 @@ export function History(props: {
                 key={`${entry.id ?? ''}:${entry.account ?? ''}:${index}`}
                 className="candystripe"
               >
-                <Table.Cell collapsing verticalAlign="top" color="label">
+                <Table.Cell collapsing color="label">
                   {entry.time}
                 </Table.Cell>
                 <Table.Cell className="CommandTabletRecords__event">
-                  <Box bold>{operationName(entry.type)}</Box>
+                  <div className="CommandTabletRecords__eventTitle">
+                    <strong>{operationName(entry.type)}</strong>
+                    {entryReference &&
+                      (link ? (
+                        <Button
+                          compact
+                          color="transparent"
+                          onClick={() => link(entryReference)}
+                        >
+                          {links.orders.has(entryReference)
+                            ? 'Заявка'
+                            : 'Поручение'}{' '}
+                          №{entryReference}
+                        </Button>
+                      ) : (
+                        <Box color="label">{entryReference}</Box>
+                      ))}
+                  </div>
                   {!!entry.reason && <Box>{entry.reason}</Box>}
                   {(entry.actor || entry.from || entry.to) && (
                     <Stack wrap="wrap" color="label">
@@ -341,22 +358,6 @@ export function History(props: {
                       )}
                     </Stack>
                   )}
-                  {entryReference &&
-                    (link ? (
-                      <Button
-                        compact
-                        color="transparent"
-                        icon="arrow-up-right-from-square"
-                        onClick={() => link(entryReference)}
-                      >
-                        {links.orders.has(entryReference)
-                          ? 'Заявка'
-                          : 'Поручение'}{' '}
-                        №{entryReference}
-                      </Button>
-                    ) : (
-                      <Box color="label">{entryReference}</Box>
-                    ))}
                 </Table.Cell>
                 {showMoney && (
                   <Table.Cell
@@ -372,9 +373,7 @@ export function History(props: {
                         : undefined
                     }
                   >
-                    {entry.amount == null ? (
-                      '—'
-                    ) : (
+                    {entry.amount != null && (
                       <>
                         <span className="CommandTabletRecords__moneyLabel">
                           Сумма
@@ -393,9 +392,7 @@ export function History(props: {
                         : 'CommandTabletRecords__money'
                     }
                   >
-                    {entry.balance == null ? (
-                      '—'
-                    ) : (
+                    {entry.balance != null && (
                       <>
                         <span className="CommandTabletRecords__moneyLabel">
                           Остаток

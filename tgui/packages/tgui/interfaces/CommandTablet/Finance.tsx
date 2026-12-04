@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
-  Divider,
   Icon,
   Input,
   LabeledList,
@@ -88,26 +87,34 @@ export function Finance(props: {
                 <Box color="label">
                   {canPay ? 'Доступно к расходу' : 'Свободно на счетах'}
                 </Box>
-                <Box bold fontSize="1.85rem">
+                <Box className="CommandTabletOps__spendable">
                   <Credits
                     value={canPay ? totals.spendable : totals.available}
                   />
                 </Box>
               </div>
-              <div>
-                <Box color="label">Баланс</Box>
-                <Credits value={totals.balance} />
-              </div>
-              <div>
-                <Box color="label">В резерве</Box>
-                <Credits value={totals.reserved} />
-              </div>
-              {canPay && showsOtherAccounts && (
+              <dl className="CommandTabletOps__balanceDetails">
                 <div>
-                  <Box color="label">Свободно на всех счетах</Box>
-                  <Credits value={totals.available} />
+                  <dt>Баланс</dt>
+                  <dd>
+                    <Credits value={totals.balance} />
+                  </dd>
                 </div>
-              )}
+                <div>
+                  <dt>В резерве</dt>
+                  <dd>
+                    <Credits value={totals.reserved} />
+                  </dd>
+                </div>
+                {canPay && showsOtherAccounts && (
+                  <div>
+                    <dt>Свободно на всех счетах</dt>
+                    <dd>
+                      <Credits value={totals.available} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
             </Box>
           ) : (
             <Box color="label">Для вашей роли нет доступных счетов.</Box>
@@ -218,7 +225,7 @@ export function Finance(props: {
                     <Credits value={budget.balance} />
                   </Table.Cell>
                   <Table.Cell
-                    color={budget.reserved ? 'average' : 'label'}
+                    color={budget.reserved ? undefined : 'label'}
                     textAlign="right"
                     pl={1}
                   >
@@ -395,17 +402,17 @@ function PaymentForm(props: {
         </NoticeBox>
       )}
       {!!source && !!recipient && !!credits && credits <= source.available && (
-        <>
-          <Divider />
-          <LabeledList>
-            <LabeledList.Item label="К перечислению">
-              <Credits value={credits} /> · {source.name} → {recipient.name}
-            </LabeledList.Item>
-            <LabeledList.Item label="Остаток после операции">
-              <Credits value={source.available - credits} />
-            </LabeledList.Item>
-          </LabeledList>
-        </>
+        <div className="CommandTabletOps__paymentReview">
+          <span>К перечислению</span>
+          <strong>
+            <Credits value={credits} />
+          </strong>
+          <span className="CommandTabletOps__paymentRoute">
+            {source.name} → {recipient.name}
+          </span>
+          <span>Остаток после операции</span>
+          <Credits value={source.available - credits} />
+        </div>
       )}
       <Box mt={1}>
         <Button.Confirm

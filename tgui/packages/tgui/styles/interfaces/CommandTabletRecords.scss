@@ -29,11 +29,11 @@
   }
 
   &__task,
+  &__assignment,
   &__device {
-    display: flex;
+    display: grid;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.25rem 1rem;
     width: 100%;
     padding: 0.7rem 0.8rem;
     border: 0;
@@ -45,7 +45,8 @@
     overflow-wrap: anywhere;
   }
 
-  &__task {
+  &__task,
+  &__assignment {
     cursor: var(--cursor-pointer);
     &:enabled:hover,
     &[aria-expanded='true'] {
@@ -61,6 +62,15 @@
     }
   }
 
+  &__task {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) auto;
+  }
+
+  &__assignment {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr) 1rem;
+    min-height: 3rem;
+  }
+
   &__meta {
     display: block;
     margin-top: 0.2rem;
@@ -68,13 +78,35 @@
     font-size: 0.96em;
   }
 
-  &__state {
-    flex-shrink: 0;
-    text-align: right;
+  &__device {
+    grid-template-columns: minmax(0, 1fr) 9rem 12rem;
+
+    .Button {
+      justify-self: end;
+      max-width: 100%;
+      white-space: normal;
+    }
   }
 
-  &__device {
-    flex-wrap: wrap;
+  &__notes {
+    margin: 0.75rem 0 0;
+    padding-block-start: 0.75rem;
+    border-top: var(--border-thickness-tiny) solid var(--tablet-line);
+
+    dt {
+      color: var(--tablet-muted);
+    }
+
+    dd {
+      margin: 0.25rem 0 0;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    dd + dt {
+      margin-top: 0.75rem;
+    }
   }
 
   &__editor {
@@ -85,17 +117,35 @@
     background: var(--tablet-surface);
   }
 
-  &__history .candystripe > td {
-    vertical-align: top;
-    padding-block: 0.75rem;
+  &__history .Table__row > .Table__cell {
+    padding-inline: 0.6rem;
   }
 
-  &__history .candystripe > td:not(:first-child) {
-    padding-inline-start: 1rem;
+  &__history .candystripe > td {
+    vertical-align: baseline;
+    padding-block: 0.6rem;
+    line-height: 1.4;
+  }
+
+  &__history .candystripe > td:first-child {
+    font-variant-numeric: tabular-nums;
   }
 
   &__event {
     overflow-wrap: anywhere;
+  }
+
+  &__eventTitle {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+
+    .Button {
+      margin: 0;
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+    }
   }
 
   &__money,
@@ -115,7 +165,7 @@
 
     &__history .Table__row {
       display: grid;
-      grid-template-columns: 3.5rem minmax(0, 1fr);
+      grid-template-columns: 4.75rem minmax(0, 1fr);
       align-items: baseline;
     }
 
@@ -156,11 +206,27 @@
     &__tools {
       grid-template-columns: minmax(0, 1fr);
     }
-    &__task {
-      flex-wrap: wrap;
+    &__device {
+      grid-template-columns: minmax(0, 1fr) auto;
+      > :first-child {
+        grid-column: 1 / -1;
+      }
     }
-    &__state {
-      text-align: left;
+  }
+
+  @media (max-width: 28em) {
+    &__task,
+    &__assignment {
+      grid-template-columns: minmax(0, 1fr) 1rem;
+
+      > :nth-child(2) {
+        grid-column: 1;
+      }
+
+      > .Icon {
+        grid-column: 2;
+        grid-row: 1 / 3;
+      }
     }
   }
 }

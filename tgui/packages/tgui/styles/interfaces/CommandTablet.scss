@@ -40,7 +40,7 @@ body:has(.CommandTablet) .Dropdown__menu--wrapper {
   --input-color: var(--color-text);
   --input-color-placeholder: var(--tablet-muted);
   --input-border-color-focus: var(--tablet-accent);
-  --candystripe-odd: color-mix(in srgb, var(--tablet-panel) 92%, var(--color-white));
+  --candystripe-odd: color-mix(in srgb, var(--tablet-panel) 96%, var(--color-white));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -183,23 +183,19 @@ body:has(.CommandTablet) .Dropdown__menu--wrapper {
     }
 
     button[aria-current='page'] {
-      color: var(--color-black);
-      background: var(--tablet-accent);
+      color: var(--color-text);
+      background: var(--tablet-raised);
+      box-shadow: inset 0 -0.18rem var(--tablet-accent);
     }
   }
 
   &__count {
     min-width: 1.4em;
     padding: 0.05em 0.28em;
-    border: 1px solid currentColor;
-    border-radius: var(--button-border-radius);
-    color: var(--tablet-accent);
+    color: var(--tablet-muted);
     text-align: center;
     font: bold 0.92em var(--font-family-mono);
-  }
-
-  [aria-current='page'] &__count {
-    color: inherit;
+    font-variant-numeric: tabular-nums;
   }
 
   .Section {

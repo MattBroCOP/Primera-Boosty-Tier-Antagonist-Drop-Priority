@@ -250,9 +250,7 @@ export function Orders(props: {
                   {orderActionLabel(row)}
                 </span>
               </span>
-              <span>
-                Открыть <Icon name="chevron-right" />
-              </span>
+              <Icon name="chevron-right" color="label" aria-hidden="true" />
             </button>
           ))}
         </Box>

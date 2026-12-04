@@ -50,6 +50,7 @@ export function Access() {
       <div className="CommandTabletRecords__switch">
         <Button
           selected={!devicesOpen}
+          aria-pressed={!devicesOpen}
           icon="user-shield"
           onClick={() => setDevicesOpen(false)}
         >
@@ -57,6 +58,7 @@ export function Access() {
         </Button>
         <Button
           selected={devicesOpen}
+          aria-pressed={devicesOpen}
           icon="tablet-screen-button"
           onClick={() => setDevicesOpen(true)}
         >
@@ -88,29 +90,23 @@ export function Access() {
                     : 'Владелец неизвестен'}
                 </Box>
               </div>
-              <Stack align="center" wrap="wrap">
-                <Stack.Item color={device.frozen ? 'bad' : 'label'}>
-                  {device.frozen ? 'Заблокирован' : 'Доступен'}
-                </Stack.Item>
-                <Stack.Item>
-                  <Button.Confirm
-                    color={device.frozen ? 'default' : 'bad'}
-                    icon={device.frozen ? 'unlock' : 'lock'}
-                    confirmContent={
-                      device.frozen
-                        ? 'Вернуть доступ'
-                        : 'Подтвердить блокировку'
-                    }
-                    onClick={() =>
-                      act(device.frozen ? 'unfreeze' : 'freeze', {
-                        id: device.id,
-                      })
-                    }
-                  >
-                    {device.frozen ? 'Разблокировать' : 'Заблокировать'}
-                  </Button.Confirm>
-                </Stack.Item>
-              </Stack>
+              <Box color={device.frozen ? 'bad' : 'label'}>
+                {device.frozen ? 'Заблокирован' : 'Доступен'}
+              </Box>
+              <Button.Confirm
+                confirmColor={device.frozen ? 'default' : 'bad'}
+                icon={device.frozen ? 'unlock' : 'lock'}
+                confirmContent={
+                  device.frozen ? 'Вернуть доступ' : 'Подтвердить блокировку'
+                }
+                onClick={() =>
+                  act(device.frozen ? 'unfreeze' : 'freeze', {
+                    id: device.id,
+                  })
+                }
+              >
+                {device.frozen ? 'Разблокировать' : 'Заблокировать'}
+              </Button.Confirm>
             </div>
           ))}
           {!matchingDevices.length && (
@@ -138,9 +134,9 @@ export function Access() {
             const editing = canAssign && selected === role.id;
             const memberNames = members.map((member) => member.name).join(', ');
             return (
-              <div className="CommandTabletRecords__role" key={role.id}>
+              <div key={role.id}>
                 <button
-                  className="CommandTabletRecords__task"
+                  className="CommandTabletRecords__assignment"
                   type="button"
                   disabled={!canAssign}
                   aria-expanded={!!editing}
@@ -149,14 +145,16 @@ export function Access() {
                     setTarget('');
                   }}
                 >
-                  <span>
-                    <strong>{role.name}</strong>
-                    <span className="CommandTabletRecords__meta">
-                      {memberNames || 'Вакантна'}
-                    </span>
-                  </span>
+                  <strong>{role.name}</strong>
+                  <Box as="span" color={memberNames ? 'label' : 'average'}>
+                    {memberNames || 'Вакантна'}
+                  </Box>
                   {!!canAssign && (
-                    <Icon name={editing ? 'chevron-up' : 'chevron-down'} />
+                    <Icon
+                      name={editing ? 'chevron-up' : 'chevron-down'}
+                      color="label"
+                      aria-hidden="true"
+                    />
                   )}
                 </button>
                 {!!editing && (
