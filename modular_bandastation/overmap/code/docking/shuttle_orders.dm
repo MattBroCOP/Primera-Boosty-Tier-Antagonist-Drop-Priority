@@ -58,8 +58,8 @@
 		return overmap_standard_dock_problem(get_turf(slot), slot.dir, slot.width, slot.height, slot)
 	return null
 
-/** Accept the exact quote the operator saw and reserve the dock before any async work. */
-/datum/overmap/shuttle_supply/proc/order_shuttle(mob/user, offer_id, dock_id, expected_price)
+/** Accept the exact quote with the account authorized by the terminal, then reserve the dock. */
+/datum/overmap/shuttle_supply/proc/order_shuttle(mob/user, offer_id, dock_id, expected_price, datum/bank_account/department/payer)
 	if(!istext(offer_id) || !istext(dock_id) || !isnum(expected_price))
 		return "Выберите корабль и причал заново."
 	var/list/offers = shuttle_offers()
@@ -74,23 +74,23 @@
 	var/price = shuttle_price(offer_id, offer)
 	if(price != expected_price)
 		return "Цена изменилась. Проверьте стоимость перед заказом."
-	if(price && user?.uses_patrol_budget())
-		return "Патруль не уполномочен заказывать корабли за счёт карго."
+	if(price && (QDELETED(payer) || user?.uses_patrol_budget()))
+		return "Счёт оплаты недоступен. Используйте личную ID и бюджет, которым вам поручено управлять."
 	var/problem = site.shuttle_order_dock_problem()
 	if(problem)
 		return problem
-	var/datum/bank_account/department/account = SSeconomy.get_dep_account(ACCOUNT_CAR)
 	var/ship_name = offer["name"]
-	if(price && (QDELETED(account) || !account.adjust_money(-price, "Заказ корабля «[ship_name]»")))
-		return "В бюджете карго недостаточно средств для заказа."
+	if(price && !payer.adjust_money(-price, "Заказ корабля «[ship_name]»", "purchase", actor = user?.real_name))
+		return "На выбранном счёте недостаточно свободных средств для заказа."
 	if(!price)
 		free_raven_dispatch = FALSE
-	var/datum/overmap/shuttle_order/order = new(src, site, offer, price, account, user)
+	var/datum/overmap/shuttle_order/order = new(src, site, offer, price, price ? payer : null, user)
 	order.reservation = site.reserve_berth(order)
 	if(!order.reservation)
 		qdel(order)
 		return "Причал больше не свободен. Выберите другой причал."
-	site.berth.investigate_log("Shuttle dispatch: [key_name(user)] ordered [ship_name] to [site.id] for [price] credits from cargo.", INVESTIGATE_CARGO)
+	var/payment = price ? "for [price] credits from [payer.department_id]" : "using the station allowance"
+	site.berth.investigate_log("Shuttle dispatch: [key_name(user)] ordered [ship_name] to [site.id] [payment].", INVESTIGATE_CARGO)
 	return null
 
 /datum/overmap/shuttle_order
@@ -107,6 +107,8 @@
 	var/datum/bank_account/department/account
 	/// Operator receives the outcome even if the console was closed.
 	var/datum/weakref/operator_ref
+	/// Name recorded at purchase, including for refunds after the operator leaves.
+	var/operator_name
 	/// Stoppable timer until delivery starts.
 	var/delivery_timer
 	/// World time at which the delivery timer expires.
@@ -123,6 +125,7 @@
 	price = amount
 	account = payer
 	operator_ref = WEAKREF(operator)
+	operator_name = operator?.real_name
 	delivery_at = world.time + OVERMAP_SHUTTLE_DELIVERY_TIME
 	delivery_timer = addtimer(CALLBACK(src, PROC_REF(deliver)), OVERMAP_SHUTTLE_DELIVERY_TIME, TIMER_STOPPABLE)
 
@@ -137,9 +140,10 @@
 	if(delivered)
 		to_chat(operator, span_notice("«[ship_name]» пристыкован. Причал: [site.name]."))
 	else if(price)
-		if(!QDELETED(account))
-			account.adjust_money(price, "Возврат за корабль «[ship_name]»")
-		to_chat(operator, span_warning("Доставка «[ship_name]» сорвалась. Кредиты возвращены в бюджет карго."))
+		if(!QDELETED(account) && account.adjust_money(price, "Возврат за корабль «[ship_name]»", "refund", actor = operator_name))
+			to_chat(operator, span_warning("Доставка «[ship_name]» сорвалась. Кредиты возвращены на счёт «[account.account_holder]»."))
+		else
+			to_chat(operator, span_warning("Доставка «[ship_name]» сорвалась. Счёт оплаты недоступен для возврата."))
 	else
 		if(!QDELETED(supply))
 			supply.free_raven_dispatch = TRUE

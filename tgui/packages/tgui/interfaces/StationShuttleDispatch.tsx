@@ -23,9 +23,15 @@ type Dock = {
   compatible_offers: string[];
 };
 
+type Budget = {
+  id: string;
+  name: string;
+  available: number;
+};
+
 type Data = {
   available: BooleanLike;
-  balance: number | null;
+  budgets: Budget[];
   delivery_seconds: number;
   offers: Offer[];
   docks: Dock[];
@@ -94,13 +100,24 @@ function orderBlocker(
   selectedPrice: number | undefined,
   dock: Dock | undefined,
   docks: Dock[],
-  balance: number | null,
+  budget: Budget | undefined,
+  hasBudgets: boolean,
 ) {
   if (!offer) {
     return 'Выберите корабль.';
   }
   if (selectedPrice !== offer.price) {
     return 'Цена изменилась. Выберите корабль снова.';
+  }
+  if (offer.price > 0) {
+    if (!budget) {
+      return hasBudgets
+        ? 'Выберите счёт оплаты.'
+        : 'Для платного заказа нужна личная ID и назначение на управление бюджетом.';
+    }
+    if (budget.available < offer.price) {
+      return `На выбранном счёте не хватает ${credits(offer.price - budget.available)}`;
+    }
   }
   if (!dock) {
     return docks.some(
@@ -113,21 +130,13 @@ function orderBlocker(
   if (dock.status !== 'free' || !dock.compatible_offers.includes(offer.id)) {
     return 'Выбранный причал больше недоступен. Выберите другой.';
   }
-  if (offer.price > 0) {
-    if (balance == null) {
-      return 'Бюджет карго недоступен.';
-    }
-    if (balance < offer.price) {
-      return `В бюджете карго не хватает ${credits(offer.price - balance)}`;
-    }
-  }
 }
 
 export function StationShuttleDispatch() {
   const { act, data } = useBackend<Data>();
   const {
     available,
-    balance,
+    budgets = [],
     delivery_seconds,
     offers = [],
     docks = [],
@@ -135,13 +144,23 @@ export function StationShuttleDispatch() {
   } = data;
   const [quote, setQuote] = useState<Pick<Offer, 'id' | 'price'>>();
   const [dockId, setDockId] = useState<string>();
+  const [budgetId, setBudgetId] = useState<string>();
   const offer = offers.find(({ id }) => id === quote?.id);
   const dock = docks.find(({ id }) => id === dockId);
+  const budget = budgets.find(({ id }) => id === budgetId);
+  const requiresBudget = !!offer && offer.price > 0;
   const nextRequest = useRef(0);
   const [requestId, setRequestId] = useState<number>();
   const response = order_result?.id === requestId ? order_result : undefined;
   const awaitingResponse = requestId !== undefined && !response;
-  const blocker = orderBlocker(offer, quote?.price, dock, docks, balance);
+  const blocker = orderBlocker(
+    offer,
+    quote?.price,
+    dock,
+    docks,
+    budget,
+    budgets.length > 0,
+  );
 
   return (
     <Window title="Терминал вызова кораблей" width={620} height={520}>
@@ -161,18 +180,7 @@ export function StationShuttleDispatch() {
           <NoticeBox danger>Нет связи со службой доставки кораблей.</NoticeBox>
         ) : (
           <div className="StationShuttleDispatch">
-            <Section
-              title="Корабли"
-              buttons={
-                <Box bold>
-                  <Icon name="coins" mr={0.5} aria-hidden="true" />
-                  Бюджет карго{' '}
-                  <Box as="span" color={balance == null ? 'label' : 'good'}>
-                    {balance == null ? 'недоступен' : credits(balance)}
-                  </Box>
-                </Box>
-              }
-            >
+            <Section title="Корабли">
               {!offers.length ? (
                 <Box color="label">Сейчас нет кораблей для заказа.</Box>
               ) : (
@@ -193,6 +201,13 @@ export function StationShuttleDispatch() {
                           onClick={() => {
                             setRequestId(undefined);
                             setQuote({ id: entry.id, price: entry.price });
+                            if (
+                              entry.price > 0 &&
+                              !budgetId &&
+                              budgets.length === 1
+                            ) {
+                              setBudgetId(budgets[0].id);
+                            }
                             if (quote?.id !== entry.id) {
                               setDockId(undefined);
                             }
@@ -282,6 +297,30 @@ export function StationShuttleDispatch() {
             </Section>
 
             <Section title="Подтверждение заказа">
+              {requiresBudget && budgets.length > 0 && (
+                <Box mb={1}>
+                  <Box bold mb={0.5}>
+                    Счёт оплаты
+                  </Box>
+                  <Stack wrap="wrap">
+                    {budgets.map((entry) => (
+                      <Stack.Item key={entry.id} grow basis="13rem">
+                        <DispatchButton
+                          aria-pressed={entry.id === budgetId}
+                          disabled={awaitingResponse}
+                          style={{ width: '100%', whiteSpace: 'normal' }}
+                          onClick={() => {
+                            setBudgetId(entry.id);
+                            setRequestId(undefined);
+                          }}
+                        >
+                          {entry.name} · доступно {credits(entry.available)}
+                        </DispatchButton>
+                      </Stack.Item>
+                    ))}
+                  </Stack>
+                </Box>
+              )}
               <Stack align="center" wrap="wrap">
                 <Stack.Item grow minWidth={0}>
                   <div aria-live="polite">
@@ -296,6 +335,7 @@ export function StationShuttleDispatch() {
                     ) : (
                       <Box style={{ overflowWrap: 'anywhere' }}>
                         {offer?.name} · {dock?.name}
+                        {requiresBudget && budget && ` · ${budget.name}`}
                       </Box>
                     )}
                   </div>
@@ -312,6 +352,7 @@ export function StationShuttleDispatch() {
                             offer_id: quote.id,
                             dock_id: dock.id,
                             expected_price: quote.price,
+                            budget_id: requiresBudget ? budget?.id : undefined,
                             request_id: id,
                           });
                         }

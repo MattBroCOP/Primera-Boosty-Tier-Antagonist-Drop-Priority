@@ -44,7 +44,18 @@
 	var/datum/overmap/shuttle_supply/supply = supply_for(user, allow_observer = TRUE)
 	if(!supply)
 		return list("available" = FALSE)
-	var/datum/bank_account/department/account = user.uses_patrol_budget() ? null : SSeconomy.get_dep_account(ACCOUNT_CAR)
+	var/datum/command_tablet_service/tablets = GLOB.command_tablets
+	var/role = user.uses_patrol_budget() ? null : tablets.authenticated_role(user)
+	var/list/budgets = list()
+	if(role)
+		for(var/datum/bank_account/department/account as anything in SSeconomy.departmental_accounts)
+			if(!tablets.can_spend(role, account.department_id))
+				continue
+			budgets += list(list(
+				"id" = account.department_id,
+				"name" = account.account_holder,
+				"available" = max(0, account.account_balance - account.command_tablet_reserved),
+			))
 	var/list/catalog = supply.shuttle_offers()
 	var/list/offers = list()
 	for(var/offer_id in catalog)
@@ -75,7 +86,7 @@
 			docks.Insert(1, list(dock))
 		else
 			docks += list(dock)
-	return list("available" = TRUE, "balance" = account?.account_balance, "delivery_seconds" = OVERMAP_SHUTTLE_DELIVERY_TIME / (1 SECONDS), "offers" = offers, "docks" = docks)
+	return list("available" = TRUE, "budgets" = budgets, "delivery_seconds" = OVERMAP_SHUTTLE_DELIVERY_TIME / (1 SECONDS), "offers" = offers, "docks" = docks)
 
 /obj/machinery/computer/overmap_dispatch/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
 	. = ..()
@@ -86,7 +97,12 @@
 	var/datum/overmap/shuttle_supply/supply = supply_for(ui.user)
 	if(!supply)
 		return FALSE
-	var/error = supply.order_shuttle(ui.user, params["offer_id"], params["dock_id"], params["expected_price"])
+	var/datum/bank_account/department/payer
+	var/budget_id = params["budget_id"]
+	var/datum/command_tablet_service/tablets = GLOB.command_tablets
+	if(istext(budget_id) && tablets.can_spend(tablets.authenticated_role(ui.user), budget_id))
+		payer = SSeconomy.get_dep_account(budget_id)
+	var/error = supply.order_shuttle(ui.user, params["offer_id"], params["dock_id"], params["expected_price"], payer)
 	var/message = error || "Заказ принят. Причал зарезервирован до прибытия корабля."
 	to_chat(ui.user, error ? span_warning(message) : span_notice(message))
 	var/request_id = params["request_id"]

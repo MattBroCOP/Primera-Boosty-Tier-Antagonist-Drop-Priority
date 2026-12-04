@@ -45,7 +45,7 @@
 	if(test_advance)
 		account.adjust_money(test_advance, "Unit test shuttle dispatch")
 	var/balance = account.account_balance
-	TEST_ASSERT_NULL(supply.order_shuttle(operator, "cargo", site.id, price), "Purchasing a cargo shuttle must reserve the berth.")
+	TEST_ASSERT_NULL(supply.order_shuttle(operator, "cargo", site.id, price, account), "Purchasing a cargo shuttle must reserve the berth.")
 	var/datum/overmap/shuttle_order/order = site.berth_order()
 	TEST_ASSERT(order && order.reservation == site.berth_reservation && !order.reservation.ship, "The order must own the berth before a physical ship exists.")
 	TEST_ASSERT_EQUAL(account.account_balance, balance - price, "The paid order must debit cargo exactly once.")
@@ -79,8 +79,20 @@
 	parent_type = /datum/unit_test/overmap_shuttle_order_reservation
 	var/datum/overmap/sector/space/sector
 	var/list/original_areas = list()
+	var/list/original_overmap
+	var/datum/command_tablet_service/original_service
+	var/datum/record/crew/operator_record
+	var/datum/record/locked/operator_identity
+	var/held_credits = 0
 
 /datum/unit_test/overmap_shuttle_order_station_ownership/Destroy()
+	if(original_service)
+		GLOB.command_tablets = original_service
+		SSmapping.current_map.overmap = original_overmap
+	QDEL_NULL(operator_record)
+	QDEL_NULL(operator_identity)
+	if(held_credits)
+		account.command_tablet_release(held_credits)
 	SSovermap.unregister_sector(sector)
 	for(var/turf/tile as anything in original_areas)
 		tile.change_area(get_area(tile), original_areas[tile])
@@ -120,18 +132,60 @@
 	ui.status = UI_INTERACTIVE
 	var/list/offers = first_supply.shuttle_offers()
 	var/price = first_supply.shuttle_price("cargo", offers["cargo"])
-	account = SSeconomy.get_dep_account(ACCOUNT_CAR)
-	test_advance = max(0, price - account.account_balance)
+	account = SSeconomy.get_dep_account(ACCOUNT_CIV)
+	var/datum/bank_account/department/cargo_account = SSeconomy.get_dep_account(ACCOUNT_CAR)
+	var/cargo_balance = cargo_account.account_balance
+	test_advance = max(0, price + account.command_tablet_reserved - account.account_balance)
 	if(test_advance)
 		account.adjust_money(test_advance, "Unit test shuttle dispatch")
 	var/balance = account.account_balance
-	var/list/params = list("offer_id" = "cargo", "dock_id" = second.id, "expected_price" = price)
+	var/list/params = list("offer_id" = "cargo", "dock_id" = first.id, "expected_price" = price, "budget_id" = ACCOUNT_CIV)
 	terminal.ui_act("order", params, ui, ui.state)
-	TEST_ASSERT(!second.berth_reservation && account.account_balance == balance, "A foreign berth ID must not bill cargo or reserve the other receiver's dock.")
+	TEST_ASSERT(!first.berth_reservation && account.account_balance == balance, "Terminal access alone must not authorize spending a department budget.")
+
+	original_overmap = SSmapping.current_map.overmap
+	SSmapping.current_map.overmap = list("station_id" = "unit-test-shuttle-dispatch")
+	original_service = GLOB.command_tablets
+	var/datum/command_tablet_service/tablets = allocate(/datum/command_tablet_service)
+	GLOB.command_tablets = tablets
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = operator
+	operator.mind = mind
+	var/datum/job/assistant/job = SSjob.get_job_type(/datum/job/assistant)
+	mind.assigned_role = job
+	var/datum/bank_account/personal = allocate(/datum/bank_account, operator.real_name, job)
+	operator.account_id = personal.account_id
+	card.registered_name = operator.real_name
+	card.set_account(personal)
+	GLOB.manifest.inject(operator, initial_join = TRUE)
+	operator_record = tablets.find_member(mind)
+	TEST_ASSERT_NOTNULL(operator_record, "The operator must have a manifest record for the authorization checks.")
+	operator_identity = locate(operator_record.lock_ref) in GLOB.manifest.locked
+	tablets.assignments[REF(operator_record)] = ACCOUNT_SRV
+	data = terminal.ui_data(operator)
+	var/list/budgets = data["budgets"]
+	TEST_ASSERT_EQUAL(length(budgets), 2, "Only service and civil budgets must be offered to the appointed head of personnel.")
+
+	params["budget_id"] = ACCOUNT_CAR
+	terminal.ui_act("order", params, ui, ui.state)
+	TEST_ASSERT(!first.berth_reservation && cargo_account.account_balance == cargo_balance, "A valid manager cannot spend a different department's budget.")
+	params["budget_id"] = ACCOUNT_CIV
+	params["dock_id"] = second.id
+	terminal.ui_act("order", params, ui, ui.state)
+	TEST_ASSERT(!second.berth_reservation && account.account_balance == balance, "A foreign berth ID must not bill the department or reserve the other receiver's dock.")
 	params["dock_id"] = first.id
+	var/hold = balance - account.command_tablet_reserved - price + 1
+	TEST_ASSERT(account.command_tablet_reserve(hold), "The department must be able to reserve part of its balance for another order.")
+	held_credits = hold
+	terminal.ui_act("order", params, ui, ui.state)
+	TEST_ASSERT(!first.berth_reservation && account.account_balance == balance, "The ship cannot be paid for with reserved credits.")
+	account.command_tablet_release(held_credits)
+	held_credits = 0
 	TEST_ASSERT(terminal.ui_act("order", params, ui, ui.state), "The authorized terminal must accept an order for its published berth.")
 	var/datum/overmap/shuttle_order/paid = first.berth_order()
-	TEST_ASSERT(paid && account.account_balance == balance - price, "The first station must own a paid order before its teardown.")
+	TEST_ASSERT(paid?.account == account && account.account_balance == balance - price && cargo_account.account_balance == cargo_balance, "The first station must debit only the selected account.")
+	var/list/charge = account.command_tablet_history[length(account.command_tablet_history)]
+	TEST_ASSERT_EQUAL(charge["actor"], operator.real_name, "The selected department's ledger must identify the operator.")
 	var/timer = paid.delivery_timer
 	TEST_ASSERT(timeleft(timer) > 0, "The pending delivery must have a live native timer.")
 	terminal.forceMove(second_floor)
@@ -139,6 +193,10 @@
 	data = terminal.ui_data(operator)
 	docks = data["docks"]
 	TEST_ASSERT(data["available"] && length(docks) == 1 && docks[1]["id"] == second.id, "Moving the same terminal must replace its catalog of physical berths.")
+	tablets.assignments -= REF(operator_record)
+	params["dock_id"] = second.id
+	terminal.ui_act("order", params, ui, ui.state)
+	TEST_ASSERT(!second.berth_reservation && account.account_balance == balance - price, "Revocation must block submission from an already open terminal.")
 	params = list("offer_id" = "raven", "dock_id" = second.id, "expected_price" = 0)
 	TEST_ASSERT(terminal.ui_act("order", params, ui, ui.state), "The moved console must order from its current station.")
 	var/datum/overmap/shuttle_order/free = second.berth_order()
@@ -146,6 +204,8 @@
 	qdel(first_station)
 	TEST_ASSERT(QDELETED(first_supply) && QDELETED(paid) && !first.berth_reservation && isnull(timeleft(timer)), "Deleting the station must cancel the pending timer and release its exact berth.")
 	TEST_ASSERT_EQUAL(account.account_balance, balance, "Destruction must refund the paid order to the original account.")
+	var/list/refund = account.command_tablet_history[length(account.command_tablet_history)]
+	TEST_ASSERT_EQUAL(refund["type"], "refund", "The original account must record the refund even after the operator loses authorization.")
 	first.revoke_berth()
 	TEST_ASSERT(account.account_balance == balance && second.berth_order() == free && timeleft(free.delivery_timer) > 0 && !second_supply.free_raven_dispatch, "A second cleanup must preserve the other order, its allowance and the refunded balance.")
 	terminal.forceMove(first_floor)
@@ -208,7 +268,7 @@
 	var/balance = account.account_balance
 	var/fleet = length(SSovermap.get_ships())
 	var/mob/living/carbon/human/consistent/operator = allocate(__IMPLIED_TYPE__, run_loc_floor_bottom_left)
-	TEST_ASSERT_NULL(station.shuttle_supply.order_shuttle(operator, "cargo", site.id, price), "The payable cargo dispatch must reserve the physical berth.")
+	TEST_ASSERT_NULL(station.shuttle_supply.order_shuttle(operator, "cargo", site.id, price, account), "The payable cargo dispatch must reserve the physical berth.")
 	var/datum/overmap/shuttle_order/order = site.berth_order()
 	var/datum/overmap/berth_reservation/claim = site.berth_reservation
 	RegisterSignal(claim, COMSIG_QDELETING, PROC_REF(claim_released))
