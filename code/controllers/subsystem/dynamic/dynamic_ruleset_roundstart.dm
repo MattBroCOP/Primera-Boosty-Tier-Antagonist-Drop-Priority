@@ -56,14 +56,16 @@
 	ruleset_lazy_templates = list(LAZY_TEMPLATE_KEY_NINJA_DOJO)
 
 /datum/dynamic_ruleset/roundstart/space_ninja/can_be_selected()
-	return ..() && !isnull(get_ninja_spawn())
+	return ..() && !(locate(/datum/dynamic_ruleset/roundstart/space_ninja) in SSdynamic.antag_token_rulesets) && !isnull(get_ninja_spawn())
 
 /datum/dynamic_ruleset/roundstart/space_ninja/prepare_for_role(datum/mind/candidate)
+	if(antag_token_ckey)
+		return // The token holder receives this job only after checkout.
 	LAZYSET(SSjob.forced_occupations, candidate, /datum/job/space_ninja)
 
 /datum/dynamic_ruleset/roundstart/space_ninja/execute()
 	// Other roundstart roles already reserved their players. Wait until their datums are attached.
-	if(locate(/datum/dynamic_ruleset/roundstart) in SSdynamic.queued_rulesets)
+	if(!antag_token_ckey && (locate(/datum/dynamic_ruleset/roundstart) in SSdynamic.queued_rulesets))
 		RegisterSignal(SSticker, COMSIG_TICKER_ROUNDSTART_ROLES_ASSIGNED, PROC_REF(after_other_roles))
 		return
 	return ..()
