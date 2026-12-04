@@ -27,6 +27,8 @@
  * core keeps generating on the plasma it holds. The reaction is a fixed rule, not native gas chemistry.
  */
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact
+	fuel_gas = /datum/gas/hydrogen
+	fuel_name = "Водород"
 	name = "компактное каталитическое ядро"
 	desc = "Синтез водорода, катализируемый испарённой плазмой. Питает сеть корабля через кабель под собой и подаёт горячую плазму к плазменным преобразователям тяги."
 	connection_description = "Водород поступает с тыльной стороны, горячая плазма выходит со стороны излучателя к плазменным преобразователям. Листы плазмы загружаются вручную. Электричество идёт в кабель под ядром."
@@ -182,7 +184,7 @@
 	. = overmap_fuel_gauges(list(parents[1]), list(/datum/gas/hydrogen = "Водород"))
 	. += list(list("name" = "Твёрдая плазма", "amount" = sheets, "capacity" = OVERMAP_COMPACT_MAX_SHEETS, "unit" = "лист."))
 
-/obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact/ui_data(mob/user)
+/obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact/reactor_data()
 	. = ..()
 	.["coolant_heat"] = round(coolant_heat_watts / (1 KILO WATTS), 0.01)
 	.["coolant_status"] = coolant_status

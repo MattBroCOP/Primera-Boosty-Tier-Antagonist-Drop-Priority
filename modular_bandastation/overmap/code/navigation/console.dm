@@ -157,7 +157,7 @@
 	var/datum/overmap/navigation/space/map = vessel?.get_navigation()
 	if(!map)
 		return list()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = vessel.fusion_core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = vessel.propulsion_core()
 	var/engine_fraction = map.engine_fraction()
 	var/hardware_fraction = map.engine_fraction(regulated = FALSE)
 	var/engine_fault = reactor ? reactor.tripped : hardware_fraction <= 0
@@ -202,8 +202,8 @@
 		"ship_power" = vessel.has_power(),
 		"engines" = round(engine_fraction * 100),
 		"engines_running" = vessel.engines_running,
-		"core_overdrive" = !!reactor?.overdrive_active(),
-		"afterburner" = reactor ? !!reactor.overdrive : map.local_boost,
+		"core_overdrive" = vessel.fusion_overdrive(loaded_only = TRUE),
+		"afterburner" = length(vessel.fusion_cores) ? vessel.fusion_overdrive() : map.local_boost,
 		"can_afterburner" = !map.quiet_running.phase && !map.cruise_phase && (reactor ? reactor.active && !reactor.tripped : vessel.engines_running || map.local_boost),
 		"throttle_limit" = map.quiet_running.quiet_throttle_limit(),
 		"quiet_phase" = map.quiet_running.phase,

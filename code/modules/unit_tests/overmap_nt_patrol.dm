@@ -509,7 +509,7 @@
 
 /// Verify the mapped power source and propellant route using only the fuel on board.
 /datum/unit_test/overmap_nt_patrol/proc/check_reactor(obj/docking_port/mobile/overmap_ship/ship, obj/machinery/power/smes/ship/storage, datum/pipeline/supply, datum/pipeline/waste)
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = ship.fusion_core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = ship.propulsion_core()
 	TEST_ASSERT(reactor?.active, "The patrol hull must bind its running fusion core")
 	TEST_ASSERT(storage in reactor.grid_batteries(), "The mapped core must feed the SMES inlet")
 	var/datum/pipeline/fuel = reactor.parents[1]
@@ -534,7 +534,7 @@
 	ship.engines_running = TRUE
 	for(var/obj/machinery/power/shuttle_engine/nozzle as anything in ship.engine_list)
 		var/obj/machinery/atmospherics/components/unary/ship_engine_heater/feed = nozzle.combustion_feed?.resolve()
-		TEST_ASSERT(feed && feed.core?.resolve() == reactor && feed.parents[1] == exhaust, "The nozzle at [COORD(nozzle)] needs a converter on the core exhaust line")
+		TEST_ASSERT(feed && feed.connected_core() == reactor && feed.parents[1] == exhaust, "The nozzle at [COORD(nozzle)] needs a converter on the core exhaust line")
 		feed.process_atmos(1)
 		TEST_ASSERT(ship.engine_output(nozzle, regulated = FALSE) > 0, "The connected nozzle at [COORD(nozzle)] must deliver thrust")
 	ship.engines_running = FALSE

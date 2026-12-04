@@ -64,9 +64,9 @@
 		navigation.throttle = clamp(navigation.throttle, -OVERMAP_QUIET_THROTTLE, OVERMAP_QUIET_THROTTLE)
 		navigation.observer.active_radar_enabled = FALSE
 		navigation.observer.update_active_radar_sound()
-		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-		if(core?.overdrive)
-			core.toggle_overdrive()
+		for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in vessel.fusion_cores)
+			if(core.overdrive)
+				core.toggle_overdrive()
 		navigation.local_boost = FALSE
 		var/obj/machinery/overmap_ship_shield/shield = vessel.combat_shield_ref?.resolve()
 		shield?.set_raised(FALSE)

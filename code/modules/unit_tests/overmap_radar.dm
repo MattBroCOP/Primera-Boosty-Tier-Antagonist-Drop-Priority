@@ -389,7 +389,7 @@
 	host_ship.ship_class = "small"
 	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = allocate(__IMPLIED_TYPE__, get_turf(host_ship))
 	core.connect_to_shuttle(FALSE, host_ship)
-	TEST_ASSERT_EQUAL(host_ship.fusion_core?.resolve(), core, "The core must bind to the physical target")
+	TEST_ASSERT(core in host_ship.fusion_cores, "The core must bind to the physical target")
 	core.active = FALSE
 	core.heat = core.trip_heat / 2
 	host_navigation.listen()

@@ -365,8 +365,7 @@
 /datum/overmap/navigation/space/proc/boost_thrust_available()
 	if(!manual_forward_order())
 		return FALSE
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	return core ? core.overdrive_active() : local_boost
+	return length(vessel.fusion_cores) ? vessel.fusion_overdrive(loaded_only = TRUE) : local_boost
 
 /// Powered firing order eligible for boost, independent of reactor output.
 /datum/overmap/navigation/space/proc/manual_forward_order()
@@ -374,9 +373,13 @@
 
 /// Switch the installed drive, using a reactor's protections when one is installed.
 /datum/overmap/navigation/space/proc/toggle_boost()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	if(core)
-		return core.toggle_overdrive()
+	if(length(vessel.fusion_cores))
+		var/enabled = !vessel.fusion_overdrive()
+		var/changed = FALSE
+		for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in vessel.fusion_cores)
+			if(core.overdrive != enabled)
+				changed = core.toggle_overdrive() || changed
+		return changed
 	if(!local_boost && (!vessel.engines_running || !vessel.initial_engine_power || quiet_running.phase || cruise_phase))
 		return FALSE
 	advance()

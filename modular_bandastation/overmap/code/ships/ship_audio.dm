@@ -297,8 +297,8 @@
 		return TRUE
 	if(enabled)
 		// Picks up converters and plasma heaters rebuilt during the round.
-		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = vessel.fusion_core?.resolve()
-		reactor?.bind_converters()
+		for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor as anything in vessel.fusion_cores)
+			reactor.bind_converters()
 		if(!vessel.central_propulsion)
 			vessel.bind_local_converters()
 		if(engine_fraction() <= 0)

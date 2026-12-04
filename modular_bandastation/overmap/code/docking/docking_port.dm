@@ -17,8 +17,8 @@
 	var/overmap_sector = "epsilon_eridani"
 	/// Crew main-engine switch; propulsion requires this and intact engines.
 	var/engines_running = FALSE
-	/// Mapped fusion core powering the grid and feeding the converters; ordinary ships keep their existing propulsion model.
-	var/datum/weakref/fusion_core
+	/// Installed central propulsion sources, registered and removed by the machines.
+	var/list/fusion_cores = list()
 	/// A hull that has used a central source keeps its interlock if the source is lost.
 	var/central_propulsion = FALSE
 	/// Bluespace drive aboard; without a charged one the hull cannot leave the system.
@@ -85,8 +85,8 @@
 /** Pair converters after the native pass has registered every nozzle, regardless of map order. */
 /obj/docking_port/mobile/overmap_ship/linkup(obj/docking_port/stationary/dock)
 	. = ..()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = fusion_core?.resolve()
-	reactor?.bind_converters()
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor as anything in fusion_cores)
+		reactor.bind_converters()
 	if(!central_propulsion)
 		bind_local_converters()
 
@@ -98,8 +98,30 @@
 		for(var/turf/nozzle_tile as anything in engine.locs)
 			var/obj/machinery/atmospherics/components/unary/ship_engine_heater/heater = locate() in get_step(nozzle_tile, REVERSE_DIR(engine.dir))
 			if(heater && is_in_shuttle_bounds(heater) && heater.bind_nozzle(src))
-				heater.core = null
 				break
+
+/// Prefer a working source on the requested converter's pipe. Keep a stopped source for fault messages.
+/obj/docking_port/mobile/overmap_ship/proc/propulsion_core(datum/pipeline/line, ready_only = FALSE)
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/available
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/installed
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in fusion_cores)
+		if(line && core.parents[2] != line)
+			continue
+		if(!installed || (core.active && !installed.active))
+			installed = core
+		if(core.thrust_block_reason())
+			continue
+		if(core.overdrive_active())
+			return core
+		available = available || core
+	return available || (ready_only ? null : installed)
+
+/// Whether any central source has armed or is delivering afterburner.
+/obj/docking_port/mobile/overmap_ship/proc/fusion_overdrive(loaded_only = FALSE)
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in fusion_cores)
+		if(loaded_only ? core.overdrive_active() : core.overdrive)
+			return TRUE
+	return FALSE
 
 /** Measure every owned deck and classify multideck hulls before navigation admits docking commands. */
 /obj/docking_port/mobile/overmap_ship/proc/measure_hull()
@@ -133,9 +155,17 @@
 
 /** Pilot fuel gauges: the fusion core's tritium, otherwise the plasma heaters' supply; null for unfuelled drives. */
 /obj/docking_port/mobile/overmap_ship/proc/fuel_gauges()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = fusion_core?.resolve()
-	if(reactor)
+	if(length(fusion_cores) == 1)
+		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = fusion_cores[1]
 		return reactor.fuel_reserve()
+	if(length(fusion_cores) > 1)
+		var/list/core_networks = list()
+		var/list/gases = list()
+		for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in fusion_cores)
+			if(core.parents[1])
+				core_networks |= core.parents[1]
+			gases[core.fuel_gas] = core.fuel_name
+		return overmap_fuel_gauges(core_networks, gases)
 	if(central_propulsion)
 		return null
 	var/list/networks = list()
@@ -162,7 +192,7 @@
 	stealth_devices.Cut()
 	overmap_consoles.Cut()
 	owned_z_levels.Cut()
-	fusion_core = null
+	fusion_cores.Cut()
 	QDEL_NULL(overmap_ship)
 	QDEL_LIST_ASSOC_VAL(docking_surfaces)
 	docking_layer_indices.Cut()

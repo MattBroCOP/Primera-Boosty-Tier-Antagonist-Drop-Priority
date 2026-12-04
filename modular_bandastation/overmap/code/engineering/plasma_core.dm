@@ -15,6 +15,8 @@
 
 /** Electric plasma compressor supplied by the cable under its centre. */
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma
+	fuel_gas = /datum/gas/plasma
+	fuel_name = "Плазма"
 	name = "плазменный тяговый блок"
 	desc = "Электрический компрессор нагревает плазму для корабельных сопел."
 	connection_description = "Кабель под центром блока питает нагреватель. Плазма поступает с тыльной стороны и выходит нагретой со стороны сопла."
@@ -237,7 +239,7 @@
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/fuel_reserve()
 	return overmap_fuel_gauges(list(parents[1]), list(/datum/gas/plasma = "Плазма"))
 
-/obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/ui_data(mob/user)
+/obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/reactor_data()
 	. = ..()
 	.["fuel_label"] = "Подача плазмы"
 	.["exhaust_label"] = "Магистраль плазмы"

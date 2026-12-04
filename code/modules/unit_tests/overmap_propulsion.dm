@@ -64,7 +64,7 @@
 	UNTIL((reactor.parents[1] && reactor.parents[2] && feed.parents[1] && !reactor.parents[1].building && !reactor.parents[2].building && !feed.parents[1].building) || world.time >= deadline)
 	TEST_ASSERT(reactor.parents[1] && reactor.parents[2] && feed.parents[1], "The native runtime rebuild must connect the complete installation")
 	ship.central_propulsion = !local_heat
-	ship.fusion_core = local_heat ? null : WEAKREF(reactor)
+	ship.fusion_cores = local_heat ? list() : list(reactor)
 	if(local_heat)
 		ship.bind_local_converters()
 	else

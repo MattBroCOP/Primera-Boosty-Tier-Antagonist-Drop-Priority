@@ -205,7 +205,7 @@
 	UNTIL((block.parents[1] && block.parents[2] && feed.parents[1] && !block.parents[1].building && !block.parents[2].building && !feed.parents[1].building) || world.time >= deadline)
 	block.bind_converters()
 	TEST_ASSERT(block.nodes[1]?.loc == get_step(block, NORTH) && block.nodes[2]?.loc == get_step(block, SOUTH), "The rebuilt oriented block must reconnect to the actual inlet and outlet")
-	TEST_ASSERT_EQUAL(ship.fusion_core?.resolve(), block, "The rebuilt block must register on the same hull")
+	TEST_ASSERT(block in ship.fusion_cores, "The rebuilt block must register on the same hull")
 	block.active = TRUE
 	block.auto = FALSE
 	for(var/interval in 1 to 20)

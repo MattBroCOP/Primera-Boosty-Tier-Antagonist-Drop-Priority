@@ -56,9 +56,15 @@
 	var/hull_tiles = vessel.hull_mass || (vessel.width * vessel.height)
 	radar_hull_return = class_return[vessel.ship_class] + OVERMAP_RADAR_HULL_AREA_RETURN * clamp(hull_tiles / OVERMAP_SPACE_REFERENCE_MASS, 0, 1)
 
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	var/core_heat = core ? clamp(core.heat / core.trip_heat, 0, 1) : 0
-	var/core_output = core?.active ? (core.is_electric ? core.power_draw / core.nominal_power : core.output) : 0
+	var/core_heat = 0
+	var/core_output = 0
+	var/core_watts = 0
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in vessel.fusion_cores)
+		core_heat += clamp(core.heat / core.trip_heat, 0, 1)
+		if(core.active)
+			core_output += core.is_electric ? core.power_draw / core.nominal_power : core.output
+			if(core.is_electric)
+				core_watts += core.power_draw
 	var/thrust = vessel.engines_running ? navigation.commanded_thrust() * navigation.engine_fraction() : 0
 
 	// APCs have already aggregated the compartment loads. The distributor runs after the APC sample.
@@ -67,12 +73,10 @@
 		var/obj/machinery/power/apc/apc = compartment.apc
 		if(compartment.requires_power && apc?.operating && apc.is_operational && !apc.failure_timer)
 			compartment_energy += apc.lastused_total
-	var/watts = energy_to_power(compartment_energy)
+	var/watts = energy_to_power(compartment_energy) + core_watts
 	var/obj/machinery/overmap_combat_power/distributor = vessel.combat_power_ref?.resolve()
 	if(distributor?.can_route(vessel))
 		watts += distributor.shield_watts + distributor.system_watts + distributor.weapon_watts
-	if(core?.active && core.is_electric)
-		watts += core.power_draw
 	var/load = clamp(watts / OVERMAP_RADAR_LOAD_REFERENCE, 0, 1)
 
 	var/decay = isnull(radar_signature_at) ? 0 : 0.5 ** ((world.time - radar_signature_at) / OVERMAP_RADAR_SYSTEM_HEAT_HALF_LIFE)
@@ -84,8 +88,7 @@
 /datum/overmap/navigation/space/radar_signature()
 	if(cruise_phase == OVERMAP_CRUISE_ACTIVE)
 		return 1.5
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	return signature.effective_return(vessel) * ((core?.overdrive || local_boost) ? 1.25 : 1)
+	return signature.effective_return(vessel) * ((vessel.fusion_overdrive() || local_boost) ? 1.25 : 1)
 
 /datum/overmap/ship_signature/proc/effective_return(obj/docking_port/mobile/overmap_ship/vessel)
 	var/pulse = world.time < radar_pulse_until ? OVERMAP_RADAR_PULSE_RETURN : 0

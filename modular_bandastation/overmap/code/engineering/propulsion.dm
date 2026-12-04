@@ -315,8 +315,6 @@
 	circuit = /obj/item/circuitboard/machine/engine/heater/combustion
 	/// Physical nozzle; its footprint may contain several turfs.
 	var/datum/weakref/nozzle
-	/// Fusion core found on the actual supply pipeline.
-	var/datum/weakref/core
 	/// Delivered power remains available between native atmosphere ticks.
 	var/delivered_fraction = 0
 
@@ -343,7 +341,6 @@
 	if(engine?.combustion_feed?.resolve() == src)
 		engine.combustion_feed = null
 	nozzle = null
-	core = null
 	return ..()
 
 /obj/machinery/atmospherics/components/unary/ship_engine_heater/set_init_directions()
@@ -401,23 +398,27 @@
 		return "Сопло повреждено"
 	return null
 
+/// A converter uses the available central source attached to its own gas line.
+/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/connected_core()
+	if(!parents[1])
+		return null
+	var/obj/machinery/power/shuttle_engine/engine = nozzle?.resolve()
+	var/obj/docking_port/mobile/overmap_ship/ship = engine?.connected_ship
+	return istype(ship) && ship.central_propulsion ? ship.propulsion_core(parents[1]) : null
+
 /** The same interlocks explain lost thrust to the engineer and prevent gas consumption. */
-/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/unavailable_reason()
+/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/unavailable_reason(obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core())
 	. = hardware_fault()
 	if(.)
 		return
 	var/obj/machinery/power/shuttle_engine/engine = nozzle.resolve()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
 	var/obj/docking_port/mobile/overmap_ship/ship = engine.connected_ship
 	if(!istype(ship))
 		return "Нет связи с кораблём"
 	if(engine.dir != dir || !(get_step(src, dir) in engine.locs))
 		return "Нарушено соединение с соплом"
-	if(ship.central_propulsion)
-		if(reactor?.vessel_ref?.resolve() != ship)
-			return "Нет связи с ядром"
-		if(reactor.parents[2] != parents[1])
-			return "Разрыв магистрали ядра"
+	if(ship.central_propulsion && !reactor)
+		return "Нет связи с ядром по газовой магистрали"
 	var/turf/open/exhaust = exhaust_turf()
 	if(!istype(exhaust))
 		return "Выпуск сопла перекрыт"
@@ -438,23 +439,22 @@
 	return null
 
 /** Hot gas, an intact installation and an unobstructed exhaust are required for thrust. */
-/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/ready_fraction()
-	if(unavailable_reason())
+/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/ready_fraction(obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core())
+	if(unavailable_reason(reactor))
 		return 0
 	var/obj/machinery/power/shuttle_engine/engine = nozzle.resolve()
 	var/obj/docking_port/mobile/overmap_ship/ship = engine.connected_ship
 	if(ship.engines_running && delivered_fraction > 0)
 		return delivered_fraction
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
 	var/datum/gas_mixture/air = airs[1]
 	return reactor ? propellant_fraction(air.temperature, reactor) : 1
 
 /** The off-engine preview permits a start; powered flight uses only gas already delivered, raised by core overdrive. */
 /obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/propulsion_fraction(boost = TRUE)
-	var/ready = ready_fraction()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core()
+	var/ready = ready_fraction(reactor)
 	var/obj/machinery/power/shuttle_engine/engine = nozzle?.resolve()
 	var/obj/docking_port/mobile/overmap_ship/ship = engine?.connected_ship
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
 	var/capacity = reactor ? 1 : 1 / max(1, engine?.engine_power)
 	if(!ship?.engines_running)
 		return ready * capacity
@@ -470,14 +470,16 @@
 		map = ship.get_navigation()
 		map?.advance()
 	delivered_fraction = 0
-	if(!istype(ship) || !ship.engines_running || seconds_per_tick <= 0 || !ready_fraction())
+	if(!istype(ship) || !ship.engines_running || seconds_per_tick <= 0)
+		return
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core()
+	if(!ready_fraction(reactor))
 		return
 	var/load = map?.commanded_thrust() || 0
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
 	var/gas_type = reactor?.propellant_gas || /datum/gas/plasma
 	var/flow = reactor ? reactor.converter_flow_per_thrust * engine.engine_power : 1.56
-	var/boosting = load > 0 && map?.boost_thrust_available()
-	if(boosting || map?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
+	var/boosting = reactor ? reactor.overdrive_active() && map?.manual_forward_order() : map?.boost_thrust_available()
+	if((load > 0 && boosting) || map?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
 		flow *= OVERMAP_CORE_OVERDRIVE_OUTPUT
 	var/requested = flow * max(0.15, load) * seconds_per_tick
 	var/datum/gas_mixture/air = airs[1]
@@ -508,17 +510,17 @@
 /obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/exhaust_gradient()
 	var/static/list/helium = list("#FFFFFF", "#FCE6B6", "#FD481C")
 	var/static/list/plasma = list("#FFFFFF", "#F2B8FF", "#9B3DFF")
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core()
 	return reactor?.propellant_gas == /datum/gas/helium ? helium : plasma
 
 /obj/machinery/atmospherics/components/unary/ship_engine_heater/screwdriver_act(mob/living/user, obj/item/tool)
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = connected_core()
 	if(reactor?.active)
 		balloon_alert(user, "остановите ядро!")
 		return ITEM_INTERACT_BLOCKING
 	if(get_integrity() < max_integrity)
 		if(do_after(user, 5 SECONDS, src))
-			reactor = core?.resolve()
+			reactor = connected_core()
 			if(!reactor?.active)
 				repair_damage(max_integrity)
 		return ITEM_INTERACT_SUCCESS

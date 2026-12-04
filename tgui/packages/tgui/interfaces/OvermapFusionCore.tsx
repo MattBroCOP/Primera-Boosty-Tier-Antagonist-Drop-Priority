@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Box,
   Button,
@@ -9,14 +10,15 @@ import {
   Section,
   Slider,
   Stack,
+  Tabs,
 } from 'tgui-core/components';
 import type { BooleanLike } from 'tgui-core/react';
 
 import { useBackend } from '../backend';
 import { Window } from '../layouts';
 import {
-  cruisePhaseLabels,
   type CruiseTelemetry,
+  cruisePhaseLabels,
   type StealthTelemetry,
   stealthStatusLabel,
   weaponStatusLabels,
@@ -29,11 +31,9 @@ type SystemTelemetry = {
   effect?: number | null;
 };
 
-type Data = {
-  missing?: BooleanLike;
-  quiet_phase?: 'entering' | 'quiet' | 'recovering';
-  quiet_available?: BooleanLike;
-  quiet_seconds?: number;
+type ReactorData = {
+  id?: string;
+  label?: string;
   electric?: BooleanLike;
   leaking?: BooleanLike;
   active: BooleanLike;
@@ -46,9 +46,7 @@ type Data = {
   target: number;
   output: number;
   thermal_status: string;
-  cruise?: CruiseTelemetry;
   drive_heat_watts?: number;
-  applied_drive?: number | null;
   thrust_block_reason: string | null;
   temperature: number;
   working_temperature: number;
@@ -73,6 +71,21 @@ type Data = {
     output?: number;
     fault?: BooleanLike;
   }[];
+  exhaust_pressure: number;
+  room_temperature: number | null;
+  radiation: number;
+  fuel: { name: string; amount: number; capacity: number; unit?: string }[];
+  /** Installation-specific names for the fuel injector and the outlet line. */
+  fuel_label?: string;
+  exhaust_label?: string;
+};
+
+type ShipData = {
+  quiet_phase?: 'entering' | 'quiet' | 'recovering';
+  quiet_available?: BooleanLike;
+  quiet_seconds?: number;
+  cruise?: CruiseTelemetry;
+  applied_drive?: number;
   ship_systems?: {
     available: number | null;
     engine: SystemTelemetry;
@@ -87,18 +100,21 @@ type Data = {
       status: keyof typeof weaponStatusLabels | 'quiet';
     }[];
   } | null;
-  exhaust_pressure: number;
-  room_temperature: number | null;
-  radiation: number;
-  fuel: { name: string; amount: number; capacity: number; unit?: string }[];
-  /** Installation-specific names for the fuel injector and the outlet line. */
-  fuel_label?: string;
-  exhaust_label?: string;
 };
 
+type ReactorEntry = ReactorData & { id: string; label: string };
+type Data = ShipData & (ReactorData | { reactors: ReactorEntry[] });
+type ReactorAct = (action: string, params?: Record<string, unknown>) => void;
+
 export const OvermapFusionCore = () => {
-  const { data } = useBackend<Data>();
-  if (data.missing) {
+  const { act, data } = useBackend<Data>();
+  const [selection, selectReactor] = useState<string>();
+  const reactors = 'reactors' in data ? data.reactors : [];
+  const reactor =
+    reactors.find(({ id }) => id === selection) ??
+    reactors[0] ??
+    ('active' in data ? data : undefined);
+  if (!reactor) {
     return (
       <Window width={560} height={data.quiet_phase ? 200 : 140}>
         <Window.Content>
@@ -108,20 +124,64 @@ export const OvermapFusionCore = () => {
       </Window>
     );
   }
+  const reactorAct: ReactorAct = (action, params) =>
+    reactor.id
+      ? act(action, { ...params, reactor: reactor.id })
+      : act(action, params);
+
+  const showShip = !!(data.cruise || data.ship_systems || data.quiet_available);
   return (
-    <Window width={720} height={600}>
+    <Window width={680} height={620}>
       <Window.Content scrollable>
-        <Stack>
-          <Stack.Item grow>
-            <Reaction />
-            <Safety />
-          </Stack.Item>
-          <Stack.Item width="300px">
-            <QuietRunning />
-            <Grid />
+        {reactors.length > 1 && (
+          <Tabs>
+            {reactors.map((entry) => (
+              <Tabs.Tab
+                key={entry.id}
+                selected={entry.id === reactor.id}
+                onClick={() => selectReactor(entry.id)}
+              >
+                {entry.label}
+                <Box
+                  inline
+                  ml={1}
+                  color={
+                    entry.tripped || entry.meltdown_seconds != null
+                      ? 'bad'
+                      : entry.active
+                        ? 'good'
+                        : 'label'
+                  }
+                >
+                  {entry.meltdown_seconds != null
+                    ? 'Разрушение'
+                    : entry.tripped
+                      ? 'Авария'
+                      : entry.active
+                        ? 'Включено'
+                        : 'Выключено'}
+                </Box>
+              </Tabs.Tab>
+            ))}
+          </Tabs>
+        )}
+        {!!data.quiet_phase && <QuietRunning />}
+        <Reaction key={reactor.id} data={reactor} act={reactorAct} />
+        <Safety
+          key={reactor.id ? `safety-${reactor.id}` : undefined}
+          data={reactor}
+          act={reactorAct}
+        />
+        <Collapsible title="Электросеть и накопители">
+          <Grid data={reactor} />
+        </Collapsible>
+        {showShip && (
+          <Collapsible title="Системы корабля">
+            {!data.quiet_phase && <QuietRunning />}
+            <Flight data={data} driveHeat={reactor.drive_heat_watts} />
             <Circuits />
-          </Stack.Item>
-        </Stack>
+          </Collapsible>
+        )}
       </Window.Content>
     </Window>
   );
@@ -162,15 +222,16 @@ function QuietRunning() {
   );
 }
 
-function Reaction() {
-  const { act, data } = useBackend<Data>();
+function Reaction({ data, act }: { data: ReactorData; act: ReactorAct }) {
   return (
     <Section
-      title={data.electric ? 'Нагрев плазмы' : 'Реакция'}
+      title={
+        data.label ?? (data.electric ? 'Нагрев плазмы' : 'Термоядерное ядро')
+      }
       buttons={
         <Button
           icon="power-off"
-          selected={data.active}
+          color={data.active ? 'bad' : 'good'}
           disabled={!!data.tripped}
           onClick={() => act('power')}
         >
@@ -185,8 +246,7 @@ function Reaction() {
       )}
       {!!data.tripped && (
         <NoticeBox danger>
-          Аварийная остановка. Повторный пуск при {data.restart_temperature} °C
-          или ниже.
+          Повторный пуск при {data.restart_temperature} °C или ниже.
         </NoticeBox>
       )}
       {!!data.overdrive && (
@@ -199,93 +259,96 @@ function Reaction() {
       {!!data.leaking && (
         <NoticeBox danger>Разгерметизация блока: утечка плазмы!</NoticeBox>
       )}
+      {!data.interlock && (
+        <NoticeBox danger>
+          Аварийная защита отключена. При перегреве возможен взрыв.
+        </NoticeBox>
+      )}
+      <Stack align="baseline" justify="space-between" wrap>
+        <Stack.Item>
+          <Box bold fontSize={1.3}>
+            {data.thermal_status}
+          </Box>
+          <Box color={data.thrust_block_reason ? 'average' : 'good'}>
+            {data.thrust_block_reason ?? 'Ядро готово к тяге'}
+          </Box>
+        </Stack.Item>
+        <Stack.Item>
+          <LabeledList>
+            <LabeledList.Item
+              label={data.electric ? 'Потребление' : 'Выработка'}
+            >
+              <Box bold fontSize={1.3}>
+                {data.power} кВт
+              </Box>
+            </LabeledList.Item>
+          </LabeledList>
+        </Stack.Item>
+      </Stack>
+      <Box mt={1} mb={1}>
+        <Box mb={0.25}>Температура ядра</Box>
+        <ProgressBar
+          value={data.temperature}
+          maxValue={data.critical_temperature}
+          ranges={{
+            good: [data.working_temperature, data.warning_temperature],
+            average: [data.warning_temperature, data.trip_temperature],
+            bad: [data.trip_temperature, Infinity],
+          }}
+        >
+          {data.temperature} °C · отсечка {data.trip_temperature} °C
+        </ProgressBar>
+      </Box>
       <LabeledList>
-        <LabeledList.Item label="Состояние">
-          {data.thermal_status}
-        </LabeledList.Item>
-        {data.cruise && (
-          <>
-            <LabeledList.Item label="Ход корабля">
-              {data.overdrive ? 'Форсаж' : cruisePhaseLabels[data.cruise.phase]}
-              {data.cruise.no_brake ? ' · нет встречной тяги' : ''}
-            </LabeledList.Item>
-            <LabeledList.Item label="Контроллер тяги">
-              {data.cruise.controller_ready ? 'Исправен' : 'Недоступен'}
-              {data.cruise.controller_ready &&
-                (data.cruise.safeties
-                  ? ' · защита включена'
-                  : ' · защита снята')}
-            </LabeledList.Item>
-            <LabeledList.Item label="Маршевая нагрузка">
-              {data.applied_drive ?? 0} % от доступной штатной тяги
-              {' · '}
-              {data.drive_heat_watts ?? 0} Вт доп. нагрева
-            </LabeledList.Item>
-            {[1, 2, 4].includes(data.cruise.phase) && (
-              <LabeledList.Item
-                label={
-                  data.cruise.phase === 1
-                    ? 'Синхронизация'
-                    : data.cruise.phase === 2
-                      ? 'Крейсерский цикл'
-                      : 'Перезагрузка'
-                }
-              >
-                <ProgressBar value={data.cruise.progress}>
-                  {data.cruise.phase === 4 && `${data.cruise.reboot} из 4 · `}
-                  {Math.ceil(data.cruise.phase_seconds)} с
-                </ProgressBar>
-              </LabeledList.Item>
-            )}
-            {(data.cruise.blocked || data.cruise.reason) && (
-              <LabeledList.Item label="Диагностика круиза">
-                {data.cruise.blocked || data.cruise.reason}
-              </LabeledList.Item>
-            )}
-          </>
-        )}
-        <LabeledList.Item label="Допуск тяги">
-          {data.thrust_block_reason ?? 'Ядро готово'}
-        </LabeledList.Item>
-        <LabeledList.Item label="Режим">
-          <Button selected={data.auto} onClick={() => act('auto')}>
+        <LabeledList.Item label="Регулирование">
+          <Button
+            selected={data.auto}
+            onClick={() => !data.auto && act('auto')}
+          >
             Автоматический
           </Button>
-          <Button selected={!data.auto} onClick={() => act('auto')}>
+          <Button
+            selected={!data.auto}
+            onClick={() => data.auto && act('auto')}
+          >
             Ручной
           </Button>
         </LabeledList.Item>
-        <LabeledList.Item label="Мощность (задание)">
-          <Slider
-            value={Math.min(data.level, 100)}
-            disabled={!!data.auto}
-            minValue={0}
-            maxValue={100}
-            step={5}
-            unit="%"
-            onChange={(_, value) => act('level', { value })}
-          />
-          <NumberInput
-            value={data.level}
-            disabled={!!data.auto}
-            minValue={0}
-            maxValue={data.max_level}
-            step={5}
-            unit="%"
-            onChange={(value) => act('level', { value })}
-          />{' '}
-          {data.level > 100 && !data.auto && (
-            <Box inline color="average">
-              перегрузка
-            </Box>
-          )}
+        <LabeledList.Item label="Ручная уставка">
+          <Stack align="baseline">
+            <Stack.Item grow>
+              <Slider
+                value={Math.min(data.level, 100)}
+                disabled={!!data.auto}
+                minValue={0}
+                maxValue={100}
+                step={5}
+                unit="%"
+                onChange={(_, value) => act('level', { value })}
+              />
+            </Stack.Item>
+            <Stack.Item>
+              <NumberInput
+                value={data.level}
+                disabled={!!data.auto}
+                minValue={0}
+                maxValue={data.max_level}
+                step={5}
+                unit="%"
+                onChange={(value) => act('level', { value })}
+              />
+            </Stack.Item>
+            {data.level > 100 && !data.auto && (
+              <Stack.Item color="average">перегрузка</Stack.Item>
+            )}
+          </Stack>
         </LabeledList.Item>
         <LabeledList.Item
           label={data.electric ? 'Задание нагревателя' : 'Цель реакции'}
         >
           {data.target} %
         </LabeledList.Item>
-        <LabeledList.Item label="Отдача">
+        <LabeledList.Item label="Фактическая отдача">
           <ProgressBar
             value={data.output / data.max_level}
             ranges={{
@@ -294,27 +357,6 @@ function Reaction() {
             }}
           >
             {data.output} %
-          </ProgressBar>
-        </LabeledList.Item>
-        <LabeledList.Item label="Температура">
-          <ProgressBar
-            value={data.temperature / data.critical_temperature}
-            ranges={{
-              good: [
-                data.working_temperature / data.critical_temperature,
-                data.warning_temperature / data.critical_temperature,
-              ],
-              average: [
-                data.warning_temperature / data.critical_temperature,
-                data.trip_temperature / data.critical_temperature,
-              ],
-              bad: [
-                data.trip_temperature / data.critical_temperature,
-                Infinity,
-              ],
-            }}
-          >
-            {data.temperature} °C
           </ProgressBar>
         </LabeledList.Item>
         <LabeledList.Item
@@ -360,10 +402,9 @@ function Reaction() {
   );
 }
 
-function Grid() {
-  const { data } = useBackend<Data>();
+function Grid({ data }: { data: ReactorData }) {
   return (
-    <Section title="Электросеть">
+    <Section>
       {!data.grid && (
         <NoticeBox>
           {data.electric
@@ -372,9 +413,11 @@ function Grid() {
         </NoticeBox>
       )}
       <LabeledList>
-        <LabeledList.Item label={data.electric ? 'Потребление' : 'Выработка'}>
-          {data.power} кВт
-        </LabeledList.Item>
+        {!data.batteries.length && (
+          <LabeledList.Item label="СМЕС">
+            Нет подключённых накопителей
+          </LabeledList.Item>
+        )}
         {data.batteries.map((battery, index) => (
           <LabeledList.Item key={index} label={`СМЕС ${index + 1}`}>
             <ProgressBar
@@ -395,6 +438,55 @@ function Grid() {
             </Box>
           </LabeledList.Item>
         ))}
+      </LabeledList>
+    </Section>
+  );
+}
+
+function Flight({ data, driveHeat }: { data: ShipData; driveHeat?: number }) {
+  const { cruise } = data;
+  if (!cruise) {
+    return null;
+  }
+  return (
+    <Section title="Маршевая тяга">
+      <LabeledList>
+        <LabeledList.Item label="Ход корабля">
+          {cruisePhaseLabels[cruise.phase]}
+          {!!cruise.no_brake && ' · нет встречной тяги'}
+        </LabeledList.Item>
+        <LabeledList.Item label="Контроллер тяги">
+          {cruise.controller_ready
+            ? cruise.safeties
+              ? 'Исправен · защита включена'
+              : 'Исправен · защита снята'
+            : 'Недоступен'}
+        </LabeledList.Item>
+        <LabeledList.Item label="Нагрузка">
+          {data.applied_drive ?? 0} % штатной тяги · {driveHeat ?? 0} Вт доп.
+          нагрева ядра
+        </LabeledList.Item>
+        {[1, 2, 4].includes(cruise.phase) && (
+          <LabeledList.Item
+            label={
+              cruise.phase === 1
+                ? 'Синхронизация'
+                : cruise.phase === 2
+                  ? 'Крейсерский цикл'
+                  : 'Перезагрузка'
+            }
+          >
+            <ProgressBar value={cruise.progress}>
+              {cruise.phase === 4 && `${cruise.reboot} из 4 · `}
+              {Math.ceil(cruise.phase_seconds)} с
+            </ProgressBar>
+          </LabeledList.Item>
+        )}
+        {(cruise.blocked || cruise.reason) && (
+          <LabeledList.Item label="Диагностика круиза">
+            {cruise.blocked || cruise.reason}
+          </LabeledList.Item>
+        )}
       </LabeledList>
     </Section>
   );
@@ -492,22 +584,24 @@ function Circuits() {
   );
 }
 
-function Safety() {
-  const { act, data } = useBackend<Data>();
+function Safety({ data, act }: { data: ReactorData; act: ReactorAct }) {
   return (
-    <Section title="Безопасность">
+    <Section
+      title="Защита ядра"
+      buttons={
+        <Button.Confirm
+          icon="shield-halved"
+          color={data.interlock ? 'good' : 'bad'}
+          confirmContent={data.interlock ? 'Снять защиту?' : 'Включить защиту?'}
+          onClick={() => act('interlock')}
+        >
+          {data.interlock ? 'Блокировка включена' : 'Блокировка выключена'}
+        </Button.Confirm>
+      }
+    >
       <LabeledList>
-        <LabeledList.Item label="Аварийная блокировка">
-          <Button.Confirm
-            color={data.interlock ? 'good' : 'bad'}
-            confirmContent={data.interlock ? 'Снять защиту?' : 'Включить?'}
-            onClick={() => act('interlock')}
-          >
-            {data.interlock ? 'Включена' : 'Отключена'}
-          </Button.Confirm>
-        </LabeledList.Item>
-        <LabeledList.Item label="Готовность / отсечка">
-          {data.working_temperature} / {data.trip_temperature} °C
+        <LabeledList.Item label="Готовность / предупреждение">
+          {data.working_temperature} / {data.warning_temperature} °C
         </LabeledList.Item>
         <LabeledList.Item label="Повреждение / разрыв">
           {data.damage_temperature} / {data.critical_temperature} °C
@@ -530,12 +624,6 @@ function Safety() {
           {data.room_temperature ?? '—'} °C
         </LabeledList.Item>
       </LabeledList>
-      {!data.interlock && (
-        <NoticeBox danger mt={1}>
-          Без блокировки перегретый {data.electric ? 'блок' : 'реактор'} не
-          остановится и может взорваться
-        </NoticeBox>
-      )}
     </Section>
   );
 }

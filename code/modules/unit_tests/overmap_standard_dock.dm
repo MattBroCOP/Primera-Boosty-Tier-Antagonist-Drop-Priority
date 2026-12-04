@@ -1532,7 +1532,7 @@
 			fuel = canister
 			break
 	TEST_ASSERT_NOTNULL(fuel, "The ship must carry a tritium canister at its fuel inlet")
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = shershen.fusion_core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = shershen.propulsion_core()
 	TEST_ASSERT(reactor && (reactor.active || reactor.control("power", null, null)), "The crew must be able to start the reactor")
 	var/ignition_deadline = world.time + 60 SECONDS
 	UNTIL(navigation.engine_fraction() > 0 || world.time >= ignition_deadline)
@@ -1808,7 +1808,7 @@
 		var/obj/machinery/atmospherics/components/unary/ship_engine_heater/feed = engine.combustion_feed?.resolve()
 		var/reason = feed ? feed.unavailable_reason() || "ready" : "unbound"
 		nozzle_status += "[COORD(engine)] [reason]"
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = shershen.fusion_core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = shershen.propulsion_core()
 	var/obj/machinery/overmap_combat_power/distributor = shershen.combat_power_ref?.resolve()
 	var/area/distributor_area = get_area(distributor)
 	var/obj/machinery/power/apc/distributor_apc = distributor_area?.apc

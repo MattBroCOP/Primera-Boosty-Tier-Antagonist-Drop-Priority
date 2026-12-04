@@ -1,6 +1,7 @@
-import { afterEach, expect, it } from 'bun:test';
-import { render, screen } from '@testing-library/react';
+import { afterEach, expect, it, spyOn } from 'bun:test';
+import { fireEvent, render, screen } from '@testing-library/react';
 
+import * as actions from '../events/act';
 import { gameDataAtom, resetStore, store } from '../events/store';
 import { OvermapFusionCore } from './OvermapFusionCore';
 
@@ -42,4 +43,26 @@ it('retains fusion terminology for an existing reactor', () => {
   expect(screen.getByText('Впрыск трития:')).toBeDefined();
   expect(screen.getByText('Выработка:')).toBeDefined();
   expect(screen.queryByText('Потребление:')).toBeNull();
+});
+
+it('shows controls for the reactor selected at the console', () => {
+  const sendAct = spyOn(actions, 'sendAct').mockImplementation(() => {});
+  store.set(gameDataAtom, {
+    ...source,
+    reactors: [
+      { ...source, id: 'port', label: 'Левое ядро', active: true },
+      { ...source, id: 'starboard', label: 'Правое ядро', active: false },
+    ],
+  });
+  try {
+    render(<OvermapFusionCore />);
+    expect(screen.getByText('Остановить')).toBeDefined();
+    fireEvent.click(screen.getByText('Правое ядро'));
+    expect(screen.getByText('Запустить')).toBeDefined();
+    expect(screen.queryByText('Остановить')).toBeNull();
+    fireEvent.click(screen.getByText('Запустить'));
+    expect(sendAct).toHaveBeenCalledWith('power', { reactor: 'starboard' });
+  } finally {
+    sendAct.mockRestore();
+  }
 });

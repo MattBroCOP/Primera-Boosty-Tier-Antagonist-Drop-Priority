@@ -300,7 +300,7 @@
 	if(!length(vessel.engine_list))
 		engine_status = "Сопла отсутствуют"
 	else if(!vessel.engines_running)
-		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
+		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.propulsion_core()
 		engine_status = core?.thrust_block_reason() || "Выключены"
 	else if(!engine_limit)
 		engine_status = "Нет тяги. Проверьте подачу газа, сопла и питание"

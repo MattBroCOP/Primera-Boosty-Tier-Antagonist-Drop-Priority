@@ -127,8 +127,7 @@
 		var/area/compartment = get_area(src)
 		if(!compartment.requires_power || !compartment.apc?.operating || !compartment.apc.terminal?.powernet)
 			return "unpowered"
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull.fusion_core?.resolve()
-	return !core || core.thrust_block_reason() ? "core" : "ready"
+	return hull.propulsion_core(ready_only = TRUE) ? "ready" : "core"
 
 /obj/machinery/computer/overmap_stealth/proc/radar_status()
 	var/status = hardware_status()
@@ -156,8 +155,7 @@
 		return FALSE
 	var/obj/docking_port/mobile/overmap_ship/hull = vessel_ref.resolve()
 	var/datum/overmap/navigation/space/map = hull.get_navigation()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull.fusion_core?.resolve()
-	if(map?.quiet_running.phase || map?.cruise_phase || map?.local_boost || core?.overdrive)
+	if(map?.quiet_running.phase || map?.cruise_phase || map?.local_boost || hull.fusion_overdrive())
 		return FALSE
 	for(var/obj/machinery/computer/overmap_stealth/device as anything in hull.stealth_devices)
 		if(device.cloak_requested)
@@ -204,7 +202,10 @@
 	paid_watts = joules / seconds_per_tick
 	cloaked = TRUE
 	var/obj/docking_port/mobile/overmap_ship/hull = vessel_ref.resolve()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull.fusion_core.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull?.propulsion_core(ready_only = TRUE)
+	if(!core)
+		disable_cloak()
+		return
 	core.heat += joules * core_heat_fraction / core.thermal_capacity
 	update_field(hull)
 
@@ -219,8 +220,7 @@
 		if(hull.combat_shield_active())
 			field_disruption = "shields"
 		else
-			var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull.fusion_core?.resolve()
-			if(core?.overdrive_active())
+			if(hull.fusion_overdrive(loaded_only = TRUE))
 				field_disruption = "overdrive"
 			else if(hull.engines_running && hull.get_navigation() && hull.get_navigation().commanded_thrust() * hull.get_navigation().engine_fraction() > 0.25)
 				field_disruption = "thrust"

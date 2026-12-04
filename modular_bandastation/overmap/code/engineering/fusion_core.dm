@@ -88,6 +88,9 @@
 	var/generated_power = 0
 	/// Gas, temperature and flow per unit of nominal thrust on the outlet network.
 	var/propellant_gas = /datum/gas/helium
+	/// Input gas and gauge label used to combine fuel reserves without counting shared pipes twice.
+	var/fuel_gas = /datum/gas/tritium
+	var/fuel_name = "Тритий"
 	var/propellant_temperature = SHIP_ENGINE_OPERATING_TEMPERATURE
 	var/converter_flow_per_thrust = 0.52 / 8
 	/// Thermal energy needed to raise the casing temperature one degree, in J/K.
@@ -130,6 +133,8 @@
 	var/fuel_flow = 0
 	/// Hull this core powers and drives.
 	var/datum/weakref/vessel_ref
+	/// Optional mapper label displayed on engineering consoles.
+	var/console_label
 	/// Last applied audiovisual state; steady operation does not rebuild appearances or restart loops.
 	var/effects_state
 	/// Reactor-owned hum, including the ignition and shutdown sequence.
@@ -157,17 +162,14 @@
 	. = ..()
 	var/obj/docking_port/mobile/overmap_ship/previous = vessel_ref?.resolve()
 	if(previous && (previous != port || !previous.is_in_shuttle_bounds(src) || !previous.shuttle_areas[get_area(src)]))
-		if(previous.fusion_core?.resolve() == src)
-			stop_ship_systems(previous)
-			previous.fusion_core = null
+		previous.fusion_cores -= src
 		vessel_ref = null
+		stop_ship_systems(previous)
 	if(!istype(port, /obj/docking_port/mobile/overmap_ship) || !port.is_in_shuttle_bounds(src) || !port.shuttle_areas[get_area(src)])
 		return
 	var/obj/docking_port/mobile/overmap_ship/ship = port
-	if(ship.fusion_core?.resolve() && ship.fusion_core.resolve() != src)
-		return
 	vessel_ref = WEAKREF(ship)
-	ship.fusion_core = WEAKREF(src)
+	ship.fusion_cores |= src
 	ship.central_propulsion = TRUE
 	bind_converters()
 
@@ -192,9 +194,9 @@
 	QDEL_NULL(soundloop)
 	QDEL_NULL(overdrive_sound)
 	var/obj/docking_port/mobile/overmap_ship/ship = vessel_ref?.resolve()
-	if(ship && ship.fusion_core == weak_reference)
+	if(ship)
+		ship.fusion_cores -= src
 		stop_ship_systems(ship)
-		ship.fusion_core = null
 	vessel_ref = null
 	return ..()
 
@@ -350,7 +352,6 @@
 	for(var/obj/machinery/atmospherics/components/unary/ship_engine_heater/converter in line.other_atmos_machines)
 		if(!ship.shuttle_areas[get_area(converter)] || !ship.is_in_shuttle_bounds(converter))
 			continue
-		converter.core = WEAKREF(src)
 		converter.bind_nozzle(ship)
 
 /** Whether overdrive is actually raising the output. */
@@ -409,7 +410,7 @@
 	var/heat_loss = passive_heat_loss
 	var/heat_balance_watts = thermal_watts()
 	drive_heat_watts = boost_heat
-	if(navigation?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
+	if(output > 0 && navigation?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
 		var/rating = navigation.engine_fraction() * ship.initial_engine_power / (OVERMAP_SPACE_REFERENCE_THRUST * OVERMAP_SPACE_REFERENCE_MASS)
 		// Synchronization still heats the casing while thrust tapers at the speed limit.
 		drive_heat_watts = thermal_capacity * (0.4 + 0.4 * navigation.applied_main_throttle) * clamp(rating, 0, 2)
@@ -417,7 +418,7 @@
 			// Accelerate heat rejection towards operating temperature while the cruise drive is synchronized.
 			heat_loss += OVERMAP_CORE_CRUISE_HEAT_LOSS
 			heat_balance_watts += thermal_capacity * OVERMAP_CORE_CRUISE_HEAT_LOSS * working_heat
-	else if(navigation?.cruise_phase == OVERMAP_CRUISE_BRAKING)
+	else if(output > 0 && navigation?.cruise_phase == OVERMAP_CRUISE_BRAKING)
 		drive_heat_watts = thermal_capacity * 0.35 * (abs(navigation.forward_thrust) + abs(navigation.lateral_thrust)) / 100
 	var/passive_fraction = 1 - ((1 - heat_loss) ** seconds_per_tick)
 	var/equilibrium = (heat_balance_watts + drive_heat_watts) / (thermal_capacity * heat_loss)
@@ -630,17 +631,31 @@
 	COOLDOWN_RESET(src, overheat_alarm)
 	say("Перегрев ядра: аварийная остановка.")
 
-/** Drop propulsion and conventional masking immediately, retaining the ship's drift and reserve grid. */
+/** Preserve propulsion if an intact nozzle feed still has a working source. */
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/proc/stop_ship_systems(obj/docking_port/mobile/overmap_ship/ship)
-	if(ship?.engines_running)
-		ship.get_navigation()?.set_engines_running(FALSE)
+	if(!ship)
+		return
+	if(ship.engines_running)
+		var/has_supply = FALSE
+		for(var/obj/machinery/power/shuttle_engine/engine as anything in ship.engine_list)
+			var/obj/machinery/atmospherics/components/unary/ship_engine_heater/feed = engine.combustion_feed?.resolve()
+			var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/source = feed?.connected_core()
+			if(source && !source.thrust_block_reason())
+				has_supply = TRUE
+				break
+		if(!has_supply)
+			ship.get_navigation()?.set_engines_running(FALSE)
+	if(ship.propulsion_core(ready_only = TRUE))
+		return
 	for(var/obj/machinery/computer/overmap_stealth/device as anything in ship?.stealth_devices)
 		if(!device.admin_cloak)
 			device.disable_cloak()
 
 /** Tritium gauge of the inlet supply, including canisters behind inlet pumps. */
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/proc/fuel_reserve()
-	return overmap_fuel_gauges(list(parents[1]), list(/datum/gas/tritium = "Тритий"))
+	var/list/gases = list()
+	gases[fuel_gas] = fuel_name
+	return overmap_fuel_gauges(list(parents[1]), gases)
 
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/ui_interact(mob/user, datum/tgui/ui)
 	open_overmap_console(user, ui, "OvermapFusionCore")
@@ -665,6 +680,23 @@
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/ui_data(mob/user)
 	var/obj/docking_port/mobile/overmap_ship/ship = vessel_ref?.resolve()
 	var/datum/overmap/navigation/space/map = ship?.get_navigation()
+	. = reactor_data()
+	if(map)
+		. += map.fusion_console_data()
+
+/// Telemetry common to every installation on this hull.
+/datum/overmap/navigation/space/proc/fusion_console_data()
+	return list(
+		"quiet_phase" = quiet_running.phase,
+		"quiet_available" = quiet_running.can_run_quiet(),
+		"quiet_seconds" = max(0, (quiet_running.deadline - world.time) / (1 SECONDS)),
+		"ship_systems" = engineering_system_data(),
+		"cruise" = cruise_data(),
+		"applied_drive" = round(applied_main_throttle * 100),
+	)
+
+/// Local readings for this installation, independent of shared ship telemetry.
+/obj/machinery/atmospherics/components/binary/overmap_fusion_core/proc/reactor_data()
 	var/list/batteries = list()
 	for(var/obj/machinery/power/smes/battery as anything in grid_batteries())
 		var/stored_energy = 0
@@ -679,13 +711,11 @@
 		))
 	var/datum/gas_mixture/exhaust = airs[2]
 	var/datum/gas_mixture/room = isopenturf(loc) ? loc.return_air() : null
+	var/obj/structure/cable/cable = locate() in loc
 	var/core_fault = thrust_block_reason()
 	return list(
-		"missing" = FALSE,
+		"label" = console_label,
 		"electric" = is_electric,
-		"quiet_phase" = map?.quiet_running.phase,
-		"quiet_available" = map?.quiet_running.can_run_quiet(),
-		"quiet_seconds" = map ? max(0, (map.quiet_running.deadline - world.time) / (1 SECONDS)) : 0,
 		"active" = active, "tripped" = tripped, "overdrive" = overdrive, "interlock" = interlock,
 		"auto" = auto, "level" = level, "max_level" = OVERMAP_CORE_MAX_LEVEL,
 		"target" = round(target), "output" = round(output * 100), "heat" = round(heat),
@@ -704,12 +734,9 @@
 		"fuel_flow" = round(fuel_flow, 0.01),
 		"injection_limit" = round(injection_limit, 0.1),
 		"injection_max" = OVERMAP_CORE_FUEL_RATE * OVERMAP_CORE_MAX_LEVEL / 100 * OVERMAP_CORE_OVERDRIVE_FUEL,
-		"grid" = !!(locate(/obj/structure/cable) in loc),
+		"grid" = !!cable?.powernet,
 		"batteries" = batteries,
-		"ship_systems" = map?.engineering_system_data(),
-		"cruise" = map?.cruise_data(),
 		"drive_heat_watts" = round(drive_heat_watts),
-		"applied_drive" = map ? round(map.applied_main_throttle * 100) : null,
 		"exhaust_pressure" = round(exhaust.return_pressure(), 0.1),
 		"room_temperature" = room ? round(room.temperature - T0C, 0.1) : null,
 		"radiation" = radiation_range(),
@@ -814,7 +841,7 @@
 	greyscale_colors = CIRCUIT_COLOR_ENGINEERING
 	build_path = /obj/machinery/computer/overmap_fusion_monitor
 
-/** Engineer's control post for the hull's fusion core, outside the shielded core room. */
+/** Engineer's control post for the hull's reactors, outside the shielded core room. */
 /obj/machinery/computer/overmap_fusion_monitor
 	name = "пульт управления ядром"
 	desc = "Управление термоядерным ядром корабля: пуск, мощность, впрыск трития, аварийная блокировка и электросеть."
@@ -824,11 +851,6 @@
 	power_channel = AREA_USAGE_ENVIRON
 	circuit = /obj/item/circuitboard/computer/overmap_fusion_monitor
 
-/** The core of the hull this console stands in, resolved on demand so a rebuilt console needs no linking. */
-/obj/machinery/computer/overmap_fusion_monitor/proc/reactor()
-	var/obj/docking_port/mobile/overmap_ship/ship = SSshuttle.get_containing_shuttle(src)
-	return istype(ship) ? ship.fusion_core?.resolve() : null
-
 /obj/machinery/computer/overmap_fusion_monitor/ui_interact(mob/user, datum/tgui/ui)
 	. = ..()
 	open_overmap_console(user, ui, "OvermapFusionCore")
@@ -837,25 +859,45 @@
 	return overmap_console_status(user, ..())
 
 /obj/machinery/computer/overmap_fusion_monitor/ui_data(mob/user)
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = reactor()
-	if(core)
-		return core.ui_data(user)
 	var/obj/docking_port/mobile/overmap_ship/ship = SSshuttle.get_containing_shuttle(src)
-	return list("missing" = TRUE, "quiet_phase" = istype(ship) ? ship.get_navigation()?.quiet_running.phase : null)
+	var/list/reactors = list()
+	. = list("reactors" = reactors)
+	if(!istype(ship))
+		return
+	var/datum/overmap/navigation/space/map = ship.get_navigation()
+	if(map)
+		. += map.fusion_console_data()
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in ship.fusion_cores)
+		var/list/reading = core.reactor_data()
+		reading["id"] = REF(core)
+		reading["label"] = core.console_label || (length(ship.fusion_cores) > 1 ? "[core.name] №[length(reactors) + 1]" : core.name)
+		reactors += list(reading)
+
+/// Re-resolve the console's hull and the specific core for every incoming command.
+/obj/machinery/computer/overmap_fusion_monitor/proc/reactor_command(action, list/params, mob/user)
+	var/obj/docking_port/mobile/overmap_ship/ship = SSshuttle.get_containing_shuttle(src)
+	if(!istype(ship))
+		return FALSE
+	if(action == "quiet_running")
+		var/enabled = params?["enabled"]
+		if(!isnum(enabled) || !(enabled in list(FALSE, TRUE)) || (enabled && !length(ship.fusion_cores)))
+			return FALSE
+		return ship.get_navigation()?.quiet_running.set_quiet_running(enabled)
+	var/reactor_id = params?["reactor"]
+	if(!istext(reactor_id))
+		return FALSE
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = locate(reactor_id) in ship.fusion_cores
+	if(QDELETED(core) || !(core in ship.fusion_cores))
+		return FALSE
+	return core.control(action, params, user)
 
 /obj/machinery/computer/overmap_fusion_monitor/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
 	. = ..()
 	if(.)
 		return
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = reactor()
-	if(action == "quiet_running")
-		if(panel_open || !is_operational || ui_status(ui.user, state) != UI_INTERACTIVE)
-			return FALSE
-		var/enabled = params?["enabled"]
-		if(isnum(enabled) && enabled == FALSE)
-			var/obj/docking_port/mobile/overmap_ship/ship = SSshuttle.get_containing_shuttle(src)
-			return istype(ship) && ship.get_navigation()?.quiet_running.set_quiet_running(FALSE)
-	return core?.control(action, params, ui.user)
+	if(panel_open || !is_operational || ui_status(ui.user, state) != UI_INTERACTIVE)
+		return FALSE
+	return reactor_command(action, params, ui.user)
 
 /** Local fusion-machine sequence, using the build's existing ignition, low hum and shutdown recordings. */
 /datum/looping_sound/overmap_fusion

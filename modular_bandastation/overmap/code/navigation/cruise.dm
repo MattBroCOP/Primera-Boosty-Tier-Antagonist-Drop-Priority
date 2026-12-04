@@ -77,8 +77,8 @@
 		return "Нужен свободный ручной полёт"
 	if(quiet_running.phase)
 		return "Выведите корабль из тихого хода"
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	if(!core || core.tripped || !core.active || !core.is_operational || core.panel_open)
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = cruise_core()
+	if(!core)
 		return "Ядро недоступно"
 	if(cruise_needs_cooling && core.heat >= (core.warning_heat + core.working_heat) / 2)
 		return "Дождитесь охлаждения ядра"
@@ -153,9 +153,9 @@
 	if(cruise_reason)
 		cruise_bodies = null
 		return FALSE
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
-	if(core.overdrive)
-		core.toggle_overdrive()
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in vessel.fusion_cores)
+		if(core.overdrive)
+			core.toggle_overdrive()
 	local_boost = FALSE
 	release_manual_helm()
 	throttle = maneuver_direction = yaw_order = 0
@@ -319,11 +319,24 @@
 		cruise_impacts.Cut(1, 2)
 		INVOKE_ASYNC(src, PROC_REF(cruise_impact), impact[2], impact[3], impact[4])
 
+/// Apply thermal limits to the hottest working installation, ignoring stopped or starved sources.
+/datum/overmap/navigation/space/proc/cruise_core()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/hottest
+	var/has_multiple_cores = length(vessel.fusion_cores) > 1
+	for(var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core as anything in vessel.fusion_cores)
+		if(!core.active || core.tripped || !core.is_operational || core.panel_open)
+			continue
+		if(has_multiple_cores && core.thrust_block_reason())
+			continue
+		if(!hottest || core.heat / core.warning_heat > hottest.heat / hottest.warning_heat)
+			hottest = core
+	return hottest
+
 /// Both helm and reactor monitor see the same deadlines and hardware state.
 /datum/overmap/navigation/space/proc/cruise_data()
 	var/list/impact = length(cruise_impacts) ? cruise_impacts[1] : null
 	var/obj/machinery/overmap_cruise_controller/controller = vessel.cruise_controller_ref?.resolve()
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = cruise_core()
 	var/phase_time = cruise_phase == OVERMAP_CRUISE_PREPARING ? OVERMAP_CRUISE_PREP_TIME : OVERMAP_CRUISE_BOOT_TIME
 	if(cruise_phase == OVERMAP_CRUISE_ACTIVE)
 		phase_time = OVERMAP_CRUISE_RUN_TIME

@@ -160,6 +160,24 @@
 	TEST_ASSERT_EQUAL(apc.equipment, APC_CHANNEL_ON, "A charged APC must restore its saved equipment setting.")
 	TEST_ASSERT_NULL(mode.phase, "Recovery must finish once both channels are returned.")
 
+/// A second generator aboard must be addressable through the engineer's console.
+/datum/unit_test/overmap_docking/power/two_cores/Run()
+	var/turf/mount = get_turf(ship)
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/port_core = allocate(__IMPLIED_TYPE__, mount)
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/starboard_core = allocate(__IMPLIED_TYPE__, mount)
+	port_core.connect_to_shuttle(FALSE, ship)
+	starboard_core.connect_to_shuttle(FALSE, ship)
+	TEST_ASSERT_EQUAL(starboard_core.vessel_ref?.resolve(), ship, "The second reactor must be connected to the same hull")
+	var/obj/machinery/computer/overmap_fusion_monitor/console = allocate(__IMPLIED_TYPE__, mount)
+	var/list/readings = console.ui_data(null)["reactors"]
+	TEST_ASSERT_EQUAL(length(readings), 2, "The console must see both connected reactors")
+	TEST_ASSERT(console.reactor_command("power", list("reactor" = REF(starboard_core)), null), "The console must accept the selected reactor's ID")
+	TEST_ASSERT(starboard_core.active && !port_core.active, "Only the selected reactor should start")
+	TEST_ASSERT(!console.reactor_command("power", list(), null), "An unaddressed command must leave both reactors alone")
+	var/stale_id = REF(starboard_core)
+	qdel(starboard_core)
+	TEST_ASSERT(!console.reactor_command("power", list("reactor" = stale_id), null) && !port_core.active, "A stale selection cannot change the remaining reactor")
+
 /// Direct APC power and a late distributor must both pay for a whole transmitter pulse.
 /datum/unit_test/overmap_docking/power/radar_pulse/Run()
 	var/turf/mount = get_turf(ship)
