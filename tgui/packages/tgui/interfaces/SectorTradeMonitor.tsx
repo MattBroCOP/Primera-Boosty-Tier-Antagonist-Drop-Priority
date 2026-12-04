@@ -1,49 +1,17 @@
-import { useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Icon } from 'tgui-core/components';
 import { formatMoney } from 'tgui-core/format';
-import type { BooleanLike } from 'tgui-core/react';
-
+import { decodeHtmlEntities } from 'tgui-core/string';
 import { useBackend } from '../backend';
 import { Window } from '../layouts';
-import '../styles/themes/trade-hub.scss';
-
-type TradeRequest = {
-  id: string;
-  name: string;
-  status: 'open' | 'restocking' | 'renewing';
-  quantity: number | null;
-  unit_reward?: number;
-  high_demand?: BooleanLike;
-  rate_percent?: number;
-  rate_seconds_left?: number;
-};
-
-type TradeOffer = {
-  id: string;
-  name: string;
-  group: string;
-  stock: number;
-  price: number;
-};
-
-type TradeHub = {
-  id: string;
-  name: string;
-  specialization?: string;
-  reputation: number;
-  input_problem: string | null;
-  output_problem: string | null;
-  offers: TradeOffer[];
-  requests: TradeRequest[];
-};
-
-type TradeReport = {
-  sector: string | null;
-  hubs: TradeHub[] | null;
-  can_refresh: BooleanLike;
-  age_seconds: number | null;
-  refresh_seconds: number;
-};
+import {
+  reportGroups,
+  type SortOrder,
+  type TradeHub,
+  type TradeOffer,
+  type TradeReport,
+  type TradeRequest,
+} from './SectorTradeMonitor/report';
 
 function clock(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -51,16 +19,141 @@ function clock(seconds: number) {
 }
 
 function acceptance(request: TradeRequest, hubUnavailable: boolean) {
-  if (hubUnavailable) {
-    return 'Приём закрыт';
-  }
-  if (request.status === 'renewing') {
-    return 'Смена заявки';
-  }
-  if (request.status === 'restocking') {
-    return 'Партия принята';
-  }
+  if (hubUnavailable) return 'Приём закрыт';
+  if (request.status === 'renewing') return 'Смена заявки';
+  if (request.status === 'restocking') return 'Партия принята';
   return request.quantity === null ? 'Без лимита' : `${request.quantity} ед.`;
+}
+
+function Problem({ message }: { message: string }) {
+  return (
+    <small className="SectorTradeMonitor__warning">
+      <Icon aria-hidden="true" name="triangle-exclamation" /> {message}
+    </small>
+  );
+}
+
+function Source({ hub, problem }: { hub: TradeHub; problem: string | null }) {
+  return (
+    <>
+      <small className="SectorTradeMonitor__source" title={hub.specialization}>
+        {hub.name} · Репутация {hub.reputation}/100
+      </small>
+      {problem && <Problem message={problem} />}
+    </>
+  );
+}
+
+function OfferRow({
+  offer,
+  hub,
+  showHub,
+}: {
+  offer: TradeOffer;
+  hub: TradeHub;
+  showHub: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const contentsId = useId();
+  return (
+    <>
+      <tr
+        className={
+          !offer.stock || hub.output_problem
+            ? 'SectorTradeMonitor__unavailable'
+            : undefined
+        }
+      >
+        <th scope="row">
+          <button
+            type="button"
+            className="SectorTradeMonitor__packToggle"
+            aria-label={`Состав поставки: ${offer.name}`}
+            aria-expanded={expanded}
+            aria-controls={expanded ? contentsId : undefined}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <Icon
+              aria-hidden="true"
+              name={expanded ? 'chevron-down' : 'chevron-right'}
+            />
+            {offer.name}
+          </button>
+          <small>{offer.group}</small>
+          {showHub && <Source hub={hub} problem={hub.output_problem} />}
+        </th>
+        <td>{offer.stock === 0 ? 'Нет в наличии' : offer.stock}</td>
+        <td>{formatMoney(offer.price)} кр.</td>
+      </tr>
+      {expanded && (
+        <tr className="SectorTradeMonitor__detail" id={contentsId}>
+          <td colSpan={3}>
+            <div className="SectorTradeMonitor__contents">
+              <strong>Содержимое поставки</strong>
+              {offer.description && (
+                <p>{decodeHtmlEntities(offer.description)}</p>
+              )}
+              {offer.contents?.length ? (
+                <ul>
+                  {offer.contents.map((entry, index) => (
+                    <li key={`${entry.name}:${index}`}>
+                      <span>{entry.name}</span> <span>× {entry.amount}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                !offer.description && <p>Точный состав не указан.</p>
+              )}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function RequestRow({
+  request,
+  hub,
+  showHub,
+  age,
+}: {
+  request: TradeRequest;
+  hub: TradeHub;
+  showHub: boolean;
+  age: number;
+}) {
+  const rate = request.rate_percent;
+  const expired = rate != null && age >= (request.rate_seconds_left ?? 0);
+  const unavailable = hub.input_problem || expired || request.status !== 'open';
+  return (
+    <tr className={unavailable ? 'SectorTradeMonitor__unavailable' : undefined}>
+      <th scope="row">
+        {request.name}
+        {!!request.high_demand && (
+          <small className="SectorTradeMonitor__premium">Высокий спрос</small>
+        )}
+        {showHub && <Source hub={hub} problem={hub.input_problem} />}
+      </th>
+      <td>{acceptance(request, !!hub.input_problem)}</td>
+      <td>
+        {rate == null ? (
+          request.unit_reward == null ? (
+            '—'
+          ) : (
+            `${formatMoney(request.unit_reward)} кр./ед.`
+          )
+        ) : (
+          <>
+            {rate}%<small>от экспорта</small>
+            {expired && (
+              <small className="SectorTradeMonitor__warning">Курс истёк</small>
+            )}
+          </>
+        )}
+      </td>
+    </tr>
+  );
 }
 
 export function SectorTradeMonitor() {
@@ -68,29 +161,20 @@ export function SectorTradeMonitor() {
   const { sector, hubs, can_refresh, age_seconds, refresh_seconds } = data;
   const [query, setQuery] = useState('');
   const [hubId, setHubId] = useState('');
+  const [sort, setSort] = useState<SortOrder>('hub');
   const [showOffers, setShowOffers] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  const reportBody = useRef<HTMLDivElement>(null);
+  const reportBody = useRef<HTMLElement>(null);
   const selectedHub = hubs?.find((hub) => hub.id === hubId);
-  const search = query.trim().toLocaleLowerCase('ru');
-  const matches = (text: string) =>
-    text.toLocaleLowerCase('ru').includes(search);
-  const matchingHubs = (selectedHub ? [selectedHub] : (hubs ?? [])).flatMap(
-    (hub) => {
-      const allRows =
-        !search || matches(hub.name) || matches(hub.specialization ?? '');
-      const offers = showOffers
-        ? hub.offers.filter(
-            (row) => allRows || matches(row.name) || matches(row.group),
-          )
-        : [];
-      const requests = showOffers
-        ? []
-        : hub.requests.filter((row) => allRows || matches(row.name));
-      return offers.length || requests.length
-        ? [{ hub, offers, requests }]
-        : [];
-    },
+  const groups = useMemo(
+    () =>
+      reportGroups(
+        selectedHub ? [selectedHub] : (hubs ?? []),
+        showOffers,
+        query,
+        sort,
+      ),
+    [selectedHub, hubs, showOffers, query, sort],
   );
 
   function rewindReport() {
@@ -102,11 +186,16 @@ export function SectorTradeMonitor() {
       title="Торговая сводка сектора"
       width={670}
       height={570}
-      theme="trade-hub"
+      theme="ntos"
     >
       <Window.Content fitted className="SectorTradeMonitor">
         <header className="SectorTradeMonitor__toolbar">
           <div className="SectorTradeMonitor__masthead">
+            <Icon
+              className="SectorTradeMonitor__brand"
+              aria-hidden="true"
+              name="tg-nanotrasen-logo"
+            />
             <div>
               <h1>{sector ?? 'Сектор недоступен'}</h1>
               {sector && (
@@ -120,6 +209,7 @@ export function SectorTradeMonitor() {
             {!!can_refresh && (
               <button
                 type="button"
+                className="SectorTradeMonitor__refresh"
                 disabled={!sector || refresh_seconds > 0}
                 onClick={() => act('refresh')}
               >
@@ -133,68 +223,85 @@ export function SectorTradeMonitor() {
             )}
           </div>
           {!!hubs?.length && (
-            <>
-              <div
-                className="SectorTradeMonitor__directions"
-                role="group"
-                aria-label="Сторона сделки"
-              >
-                <button
-                  type="button"
-                  aria-pressed={!showOffers}
-                  onClick={() => {
-                    setShowOffers(false);
-                    rewindReport();
-                  }}
-                >
-                  Узлы покупают
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showOffers}
-                  onClick={() => {
-                    setShowOffers(true);
-                    rewindReport();
-                  }}
-                >
-                  Узлы продают
-                </button>
-              </div>
-              <div className="SectorTradeMonitor__filters">
-                <label className="SectorTradeMonitor__search">
-                  <Icon aria-hidden="true" name="magnifying-glass" />
-                  <input
-                    ref={searchInput}
-                    type="search"
-                    aria-label="Поиск по товару, узлу или фракции"
-                    placeholder="Товар, узел или фракция"
-                    value={query}
-                    onChange={(event) => {
-                      setQuery(event.currentTarget.value);
-                      rewindReport();
-                    }}
-                  />
-                </label>
-                <select
-                  aria-label="Торговый узел"
-                  value={selectedHub?.id ?? ''}
+            <div className="SectorTradeMonitor__filters">
+              <label className="SectorTradeMonitor__search">
+                <Icon aria-hidden="true" name="magnifying-glass" />
+                <input
+                  ref={searchInput}
+                  type="search"
+                  aria-label="Поиск по товару, узлу или фракции"
+                  placeholder="Товар, узел или фракция"
+                  value={query}
                   onChange={(event) => {
-                    setHubId(event.currentTarget.value);
+                    setQuery(event.currentTarget.value);
                     rewindReport();
                   }}
-                >
-                  <option value="">Все узлы</option>
-                  {hubs.map((hub) => (
-                    <option key={hub.id} value={hub.id}>
-                      {hub.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
+                />
+              </label>
+              <select
+                aria-label="Торговый узел"
+                value={selectedHub?.id ?? ''}
+                onChange={(event) => {
+                  setHubId(event.currentTarget.value);
+                  rewindReport();
+                }}
+              >
+                <option value="">Все узлы</option>
+                {hubs.map((hub) => (
+                  <option key={hub.id} value={hub.id}>
+                    {hub.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Сортировка по цене"
+                value={sort}
+                onChange={(event) => {
+                  setSort(event.currentTarget.value as SortOrder);
+                  rewindReport();
+                }}
+              >
+                <option value="hub">По узлам</option>
+                <option value="asc">
+                  {showOffers ? 'Сначала дешевле' : 'Выплата ниже'}
+                </option>
+                <option value="desc">
+                  {showOffers ? 'Сначала дороже' : 'Выплата выше'}
+                </option>
+              </select>
+            </div>
           )}
         </header>
-        <div className="SectorTradeMonitor__body" ref={reportBody}>
+        {!!hubs?.length && (
+          <nav
+            className="SectorTradeMonitor__directions"
+            aria-label="Сторона сделки"
+          >
+            <button
+              type="button"
+              aria-pressed={!showOffers}
+              onClick={() => {
+                setShowOffers(false);
+                rewindReport();
+              }}
+            >
+              <Icon aria-hidden="true" name="arrow-right-to-bracket" /> Узлы
+              покупают
+            </button>
+            <button
+              type="button"
+              aria-pressed={showOffers}
+              onClick={() => {
+                setShowOffers(true);
+                rewindReport();
+              }}
+            >
+              <Icon aria-hidden="true" name="arrow-right-from-bracket" /> Узлы
+              продают
+            </button>
+          </nav>
+        )}
+        <main className="SectorTradeMonitor__body" ref={reportBody}>
           {!sector ? (
             <p>Нет связи с сектором станции. Проверьте консоль позже.</p>
           ) : age_seconds == null ? (
@@ -205,14 +312,14 @@ export function SectorTradeMonitor() {
             </p>
           ) : !hubs?.length ? (
             <p>В секторе нет торговых узлов, передавших сводку.</p>
-          ) : !matchingHubs.length ? (
+          ) : !groups.length ? (
             <div className="SectorTradeMonitor__empty">
               <p>
-                {search
+                {query.trim()
                   ? 'По этому запросу ничего не найдено.'
                   : 'Доступных позиций нет.'}
               </p>
-              {(search || selectedHub) && (
+              {(query.trim() || selectedHub) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -231,96 +338,61 @@ export function SectorTradeMonitor() {
                 <tr>
                   <th scope="col">Товар</th>
                   <th scope="col">{showOffers ? 'Поставок' : 'К приёму'}</th>
-                  <th scope="col">
+                  <th
+                    scope="col"
+                    aria-sort={
+                      sort === 'hub'
+                        ? undefined
+                        : sort === 'asc'
+                          ? 'ascending'
+                          : 'descending'
+                    }
+                  >
                     {showOffers ? 'Цена поставки' : 'Выплата'}
                   </th>
                 </tr>
               </thead>
-              {matchingHubs.map(({ hub, offers, requests }) => {
+              {groups.map(({ key, hub, heading, rows }) => {
                 const problem = showOffers
-                  ? hub.output_problem
-                  : hub.input_problem;
+                  ? hub?.output_problem
+                  : hub?.input_problem;
                 return (
-                  <tbody key={hub.id}>
-                    <tr className="SectorTradeMonitor__hub">
-                      <th colSpan={3} scope="rowgroup">
-                        <div
-                          className="SectorTradeMonitor__hubName"
-                          title={hub.specialization}
-                        >
-                          <strong>{hub.name}</strong>
-                          <span>
-                            Ваша репутация <b>{hub.reputation}</b>/100
-                          </span>
-                        </div>
-                        {problem && (
-                          <small className="SectorTradeMonitor__warning">
-                            <Icon
-                              aria-hidden="true"
-                              name="triangle-exclamation"
-                            />{' '}
-                            {problem}
-                          </small>
-                        )}
-                      </th>
-                    </tr>
-                    {offers.map((offer) => (
-                      <tr
-                        key={offer.id}
-                        className={
-                          offer.stock === 0 || problem
-                            ? 'SectorTradeMonitor__unavailable'
-                            : undefined
-                        }
-                      >
-                        <th scope="row">
-                          {offer.name}
-                          <small>{offer.group}</small>
+                  <tbody key={key}>
+                    {(hub || heading) && (
+                      <tr className="SectorTradeMonitor__hub">
+                        <th colSpan={3} scope="rowgroup">
+                          <div
+                            className="SectorTradeMonitor__hubName"
+                            title={hub?.specialization}
+                          >
+                            <strong>{hub?.name ?? heading}</strong>
+                            {hub && (
+                              <span>
+                                Ваша репутация <b>{hub.reputation}</b>/100
+                              </span>
+                            )}
+                          </div>
+                          {problem && <Problem message={problem} />}
                         </th>
-                        <td>
-                          {offer.stock === 0 ? 'Нет в наличии' : offer.stock}
-                        </td>
-                        <td>{formatMoney(offer.price)} кр.</td>
                       </tr>
-                    ))}
-                    {requests.map((request) => {
-                      const expired =
-                        request.rate_percent !== undefined &&
-                        age_seconds >= (request.rate_seconds_left ?? 0);
-                      return (
-                        <tr
-                          key={request.id}
-                          className={
-                            problem || expired || request.status !== 'open'
-                              ? 'SectorTradeMonitor__unavailable'
-                              : undefined
-                          }
-                        >
-                          <th scope="row">
-                            {request.name}
-                            {!!request.high_demand && (
-                              <small className="SectorTradeMonitor__premium">
-                                Высокий спрос
-                              </small>
-                            )}
-                          </th>
-                          <td>{acceptance(request, !!problem)}</td>
-                          <td>
-                            {request.rate_percent === undefined ? (
-                              `${formatMoney(request.unit_reward ?? 0)} кр./ед.`
-                            ) : (
-                              <>
-                                {request.rate_percent}%
-                                <small>от экспорта</small>
-                                {expired && (
-                                  <small className="SectorTradeMonitor__warning">
-                                    Курс истёк
-                                  </small>
-                                )}
-                              </>
-                            )}
-                          </td>
-                        </tr>
+                    )}
+                    {rows.map(({ hub: source, item }) => {
+                      const rowKey = `${source.id}:${item.id}`;
+                      return 'price' in item ? (
+                        <OfferRow
+                          key={rowKey}
+                          offer={item}
+                          hub={source}
+                          showHub={!hub}
+                        />
+                      ) : (
+                        <RequestRow
+                          key={rowKey}
+                          request={item}
+                          hub={source}
+                          showHub={!hub}
+                          age={age_seconds}
+                        />
                       );
                     })}
                   </tbody>
@@ -328,7 +400,7 @@ export function SectorTradeMonitor() {
               })}
             </table>
           )}
-        </div>
+        </main>
       </Window.Content>
     </Window>
   );

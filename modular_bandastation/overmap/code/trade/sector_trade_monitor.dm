@@ -7,12 +7,45 @@
 	/// World time at which the last report was collected.
 	var/trade_report_at
 
+/// Fixed items in one shipment. For generated assortments the supplier description is the manifest.
+/datum/supply_pack/proc/trade_manifest()
+	var/static/list/variable_packs = typecacheof(list(
+		/datum/supply_pack/costumes_toys/randomised,
+		/datum/supply_pack/costumes_toys/costume,
+		/datum/supply_pack/imports/russian,
+		/datum/supply_pack/medical/supplies,
+		/datum/supply_pack/organic/randomized,
+		/datum/supply_pack/service/randomized,
+	))
+	var/list/manifest = list()
+	if(is_type_in_typecache(src, variable_packs))
+		return manifest
+	var/list/quantities = list()
+	for(var/atom/movable/item_type as anything in contains)
+		// Spawners resolve at delivery, and livestock packs can replace or add animals in generate().
+		if(ispath(item_type, /obj/effect/spawner) || ispath(item_type, /mob))
+			return list()
+		var/amount = contains[item_type] || 1
+		if(ispath(item_type, /obj/item/stack))
+			var/obj/item/stack/stack_type = item_type
+			amount *= initial(stack_type.amount)
+		var/item_name = format_text(initial(item_type.name))
+		var/display_name = declent_ru_initial(item_name, override_backup = item_name)
+		quantities[display_name] += amount
+	for(var/item_name, amount in quantities)
+		manifest += list(list(
+			"name" = item_name,
+			"amount" = amount,
+		))
+	return manifest
+
 /** Snapshot demand, stock and base prices before applying any individual trading terms. */
 /datum/overmap/sector/space/proc/refresh_trade_report()
 	if(!isnull(trade_report_at) && world.time < trade_report_at + SECTOR_TRADE_REPORT_INTERVAL)
 		return FALSE
 
 	var/list/hubs = list()
+	var/list/manifests = list()
 	for(var/obj/machinery/trade_hub_core/core as anything in SSmachines.get_machines_by_type_and_subtypes(/obj/machinery/trade_hub_core))
 		if(QDELETED(core))
 			continue
@@ -26,7 +59,11 @@
 			for(var/pack_id in core.stock)
 				var/datum/supply_pack/pack = SSshuttle.trade_hub_supply_packs[pack_id]
 				if(pack)
-					offers[pack_id] = list("stock" = core.stock[pack_id], "price" = pack.get_cost())
+					manifests[pack_id] ||= pack.trade_manifest()
+					offers[pack_id] = list(
+						"stock" = core.stock[pack_id], "price" = pack.get_cost(),
+						"contents" = manifests[pack_id],
+					)
 
 		var/list/requests = list()
 		for(var/request_type in core.requests)
@@ -97,6 +134,7 @@
 			offers += list(list(
 				"id" = "[pack_id]", "name" = pack.name, "group" = core.groups[pack_id],
 				"stock" = offer["stock"], "price" = core.purchase_price(offer["price"], reputation),
+				"description" = pack.desc, "contents" = offer["contents"],
 			))
 		var/list/requests = list()
 		for(var/list/request as anything in snapshot["requests"])

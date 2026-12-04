@@ -1036,6 +1036,16 @@
 	var/list/hub_report = find_row(sector.trade_report_for(operator), REF(supplier))
 	TEST_ASSERT_NOTNULL(hub_report, "Donk was absent from the shared sector report.")
 	TEST_ASSERT_NULL(find_row(hub_report["offers"], pack_id), "The sector report disclosed the private offer.")
+	var/list/random_offer = find_row(hub_report["offers"], /datum/supply_pack/service/randomized/donkpockets)
+	TEST_ASSERT(length(random_offer?["description"]), "A randomized crate must retain its supplier's description.")
+	TEST_ASSERT_EQUAL(length(random_offer["contents"]), 0, "A random selection pool is not a guaranteed packing list.")
+	var/list/lasertag_offer = find_row(hub_report["offers"], /datum/supply_pack/costumes_toys/lasertag)
+	var/list/lasertag_contents = lasertag_offer?["contents"]
+	var/lasertag_items = 0
+	for(var/list/item as anything in lasertag_contents)
+		TEST_ASSERT(length(item["name"]), "Manifest entries must name their items.")
+		lasertag_items += item["amount"]
+	TEST_ASSERT_EQUAL(lasertag_items, 18, "The report must include all six sets of three laser tag items.")
 	var/list/order = list("id" = "[pack_id]", "payment" = "cargo")
 	terminal.ui_act("buy", order, ui)
 	TEST_ASSERT(!terminal.ui_data(operator)["receipt"]["success"], "A direct order bypassed the reputation threshold.")
@@ -1064,6 +1074,7 @@
 	hub_report = find_row(sector.trade_report_for(operator), REF(supplier))
 	var/list/report_offer = find_row(hub_report["offers"], pack_id)
 	TEST_ASSERT_EQUAL(report_offer?["price"], agent_price, "The same cached report did not disclose the agent's correct price.")
+	TEST_ASSERT_EQUAL(report_offer["contents"][1]["amount"], 1, "The authorized agent should see one box of cutouts.")
 	terminal.ui_act("buy", order, ui)
 	TEST_ASSERT(terminal.ui_data(operator)["receipt"]["success"], "The same funded order failed for the recognized agent.")
 	TEST_ASSERT_EQUAL(cargo_account.account_balance, starting_balance + ordinary_payout - agent_price, "Cargo did not pay exactly the agent's quoted price.")
@@ -1084,6 +1095,14 @@
 	hub_report = find_row(sector.trade_report_for(colleague), REF(supplier))
 	TEST_ASSERT_NULL(find_row(hub_report["offers"], pack_id), "Reading the agent's report exposed its private offer to another employee.")
 	operator.mind.remove_antag_datum(/datum/antagonist/traitor)
+
+/// Material amounts use the size of each stack and combine identical materials from different stack sizes.
+/datum/unit_test/trade_hub/manifest_stacks/Run()
+	var/datum/supply_pack/pack = allocate(/datum/supply_pack)
+	pack.contains = list(/obj/item/stack/sheet/plastic/fifty = 2, /obj/item/stack/sheet/plastic/five)
+	var/list/manifest = pack.trade_manifest()
+	TEST_ASSERT_EQUAL(length(manifest), 1, "Different stack sizes of plastic should share a manifest line.")
+	TEST_ASSERT_EQUAL(manifest[1]["amount"], 105, "The manifest should count sheets.")
 
 /// The commander's issued account funds compatible ammunition at the security terminal.
 /datum/unit_test/trade_hub/patrol_resupply/Run()
