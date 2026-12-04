@@ -103,6 +103,101 @@
 	QDEL_NULL(operator_identity)
 	return ..()
 
+/// A station goal paid by Cargo needs the captain's approval of the quoted purchase.
+/datum/unit_test/trade_hub/command_tablet_cargo_approval
+	var/list/original_overmap
+	var/datum/command_tablet_service/original_service
+	var/datum/record/crew/operator_record
+	var/datum/record/locked/operator_identity
+
+/datum/unit_test/trade_hub/command_tablet_cargo_approval/Run()
+	original_overmap = SSmapping.current_map.overmap
+	SSmapping.current_map.overmap = list("station_id" = "command-tablet-test")
+	original_service = GLOB.command_tablets
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	GLOB.command_tablets = service
+
+	var/obj/machinery/trade_hub_core/corporate/hub = allocate(/obj/machinery/trade_hub_core/corporate/trade_hub_credit_test)
+	hub.hub_id = "cargo_approval_[REF(src)]"
+	output_pad.hub_id = hub.hub_id
+	hub.power_change()
+	TEST_ASSERT(hub.ensure_catalog(), "The corporate hub needs its live catalogue.")
+	var/obj/machinery/computer/trade_hub/terminal = create_terminal(hub)
+	var/mob/living/carbon/human/consistent/operator = allocate(/mob/living/carbon/human/consistent, get_turf(terminal))
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = operator
+	operator.mind = mind
+	var/datum/job/quartermaster/job = SSjob.get_job_type(/datum/job/quartermaster)
+	mind.assigned_role = job
+	var/datum/bank_account/personal = allocate(/datum/bank_account, operator.real_name, job)
+	operator.account_id = personal.account_id
+	var/obj/item/card/id/advanced/card = allocate(/obj/item/card/id/advanced)
+	card.registered_name = operator.real_name
+	card.set_account(personal)
+	card.set_access(list(ACCESS_CARGO), FORCE_ADD_ALL)
+	TEST_ASSERT(operator.put_in_active_hand(card), "The quartermaster must be able to present their ID.")
+	GLOB.manifest.inject(operator, initial_join = TRUE)
+	operator_record = service.find_member(mind)
+	TEST_ASSERT_NOTNULL(operator_record, "The quartermaster needs a manifest entry for a department order.")
+	operator_identity = locate(operator_record.lock_ref) in GLOB.manifest.locked
+	service.assignments[REF(operator_record)] = ACCOUNT_CAR
+	var/datum/record/crew/captain = allocate(/datum/record/crew)
+	service.captain_record = WEAKREF(captain)
+	var/captain_role = service.get_role(captain)
+	var/datum/tgui/ui = create_session(operator, terminal)
+
+	var/pack_type = /datum/supply_pack/engineering/dna_vault
+	var/datum/supply_pack/pack = SSshuttle.trade_hub_supply_packs[pack_type]
+	remember_pack_flags(pack)
+	pack.order_flags |= ORDER_SPECIAL_ENABLED
+	var/stock = hub.stock[pack_type]
+	var/reputation = hub.get_reputation(operator)
+	var/price = hub.purchase_price(pack.get_cost(), reputation)
+	var/balance = price * 2
+	cargo_account.account_balance = balance
+	TEST_ASSERT(terminal.allowed(operator), "The quartermaster's ID must have Cargo access.")
+	TEST_ASSERT(hub.has_available_pack(pack_type, pack, reputation), "The corporate supplier must carry the unlocked station goal.")
+
+	var/list/purchase = list("id" = "[pack_type]", "payment" = "cargo")
+	terminal.ui_act("buy", purchase, ui)
+	TEST_ASSERT(!terminal.ui_data(operator)["receipt"]["success"], "The terminal must refuse to buy the goal directly from Cargo funds.")
+	TEST_ASSERT(!hub.buy("[pack_type]", operator, list(), terminal), "Calling the core without an approved order must also fail.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, balance, "Refused purchases must leave the Cargo balance intact.")
+	TEST_ASSERT_EQUAL(hub.stock[pack_type], stock, "Refused purchases must leave hub stock intact.")
+	TEST_ASSERT_NULL(locate(/obj/structure/closet/crate) in get_turf(output_pad), "Refused purchases must not issue a crate.")
+
+	var/list/request = list("title" = "Station goal", "department" = ACCOUNT_CAR, "count" = 1, "destination" = "Cargo bay")
+	TEST_ASSERT_NULL(service.create_order(operator_record, ACCOUNT_CAR, request), "The quartermaster must be able to request a Cargo purchase.")
+	var/datum/command_tablet_order/order = service.orders[service.orders[1]]
+	var/list/quote = list("id" = order.id, "hub" = REF(hub), "pack" = "[pack_type]", "unitPrice" = price, "minutes" = 10)
+	TEST_ASSERT_NULL(service.act_order("propose_order", operator_record, ACCOUNT_CAR, quote, operator), "The quartermaster must be able to quote the goal package.")
+	TEST_ASSERT_NOTNULL(service.act_order("approve_order", operator_record, ACCOUNT_CAR, quote, operator), "The quartermaster must not approve a Cargo quote.")
+	TEST_ASSERT_NOTNULL(service.act_order("approve_order", captain, "adjunct", quote, null), "A read-only role must not approve Cargo spending.")
+	var/list/captain_orders = service.order_data(captain, captain_role, list())
+	TEST_ASSERT(captain_orders[1]["canApprove"], "The captain must see the Cargo offer as awaiting their approval.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, 0, "A proposal does not reserve funds before approval.")
+	purchase["payment"] = "department"
+	purchase["order_id"] = order.id
+	purchase["order_token"] = order.purchase_token()
+	terminal.ui_act("buy", purchase, ui)
+	TEST_ASSERT(!terminal.ui_data(operator)["receipt"]["success"], "An unapproved quote cannot be bought using its reference.")
+	TEST_ASSERT_NULL(service.act_order("approve_order", captain, captain_role, quote, null), "The captain must be able to reserve the quoted cost from Cargo.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price, "The approval reserves the quoted cost on the Cargo account.")
+	terminal.ui_act("buy", purchase, ui)
+	TEST_ASSERT(terminal.ui_data(operator)["receipt"]["success"], "The approved order must issue the goal package.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, balance - price, "The approved purchase must debit Cargo once.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, 0, "Issuing the package consumes its reservation.")
+	TEST_ASSERT_EQUAL(hub.stock[pack_type], stock - 1, "One approved purchase consumes one available package.")
+	TEST_ASSERT_NOTNULL(locate(/obj/structure/closet/crate) in get_turf(output_pad), "The package must reach the hub output pad.")
+
+/datum/unit_test/trade_hub/command_tablet_cargo_approval/Destroy()
+	if(original_service)
+		GLOB.command_tablets = original_service
+		SSmapping.current_map.overmap = original_overmap
+	QDEL_NULL(operator_record)
+	QDEL_NULL(operator_identity)
+	return ..()
+
 /datum/unit_test/trade_hub/command_tablet_catalog/Run()
 	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
 	var/datum/record/crew/member = allocate(/datum/record/crew)

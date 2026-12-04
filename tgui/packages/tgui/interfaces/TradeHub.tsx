@@ -45,6 +45,7 @@ type Data = {
   operational: BooleanLike;
   balance: number;
   cargo_access: BooleanLike;
+  cargo_purchase_requires_order?: BooleanLike;
   cash_balance: number;
   cash_reason: string | null;
   status: string | null;
@@ -137,6 +138,7 @@ export function TradeHub() {
   );
   const payment = data.cargo_access ? selectedPayment : 'cash';
   const cash = payment === 'cash';
+  const catalogOnly = !cash && !!data.cargo_purchase_requires_order;
   const balance = cash ? data.cash_balance : data.balance;
   const offers = (data.offers || []).filter(
     (offer) => !cash || offer.cash_allowed,
@@ -380,10 +382,20 @@ export function TradeHub() {
                     }
                   >
                     <div className="TradeHub__guide">
-                      {!sharedReason && <strong>Выдача свободна. </strong>}
-                      Заказ появится на площадке выдачи.
-                      {cash &&
-                        ' Возьмите купюры или голочип в активную руку. Сдачу с купюр получите голочипом.'}
+                      {catalogOnly ? (
+                        <>
+                          <strong>Оплата из бюджета карго по заявке. </strong>
+                          Оформите её в командном планшете. После утверждения
+                          капитаном она появится в «Согласованных закупках».
+                        </>
+                      ) : (
+                        <>
+                          {!sharedReason && <strong>Выдача свободна. </strong>}
+                          Заказ появится на площадке выдачи.
+                          {cash &&
+                            ' Возьмите купюры или голочип в активную руку. Сдачу с купюр получите голочипом.'}
+                        </>
+                      )}
                     </div>
                     <div className="TradeHub__filters">
                       <label>
@@ -438,6 +450,7 @@ export function TradeHub() {
                       <OffersTable
                         offers={filtered}
                         balance={balance}
+                        catalogOnly={catalogOnly}
                         reason={sharedReason}
                         submitTrade={submitTrade}
                         receipt={receipt}
@@ -803,18 +816,22 @@ function RewardMarket({
 function OffersTable({
   offers,
   balance,
+  catalogOnly,
   reason,
   receipt,
   submitTrade,
 }: TradeListProps & {
   offers: Data['offers'];
   balance: number;
+  catalogOnly: boolean;
 }) {
+  const headings = ['Товар', 'Запас', 'Цена за ящик'];
+  if (!catalogOnly) headings.push('Действие');
   return (
     <TradeTable
       name="Товары узла"
       className="TradeHub__offers-table"
-      headings={['Товар', 'Запас', 'Цена за ящик', 'Действие']}
+      headings={headings}
     >
       {offers.map((offer) => {
         const stockId = `trade-stock-${offer.id}`;
@@ -854,27 +871,29 @@ function OffersTable({
                   {formatMoney(offer.price)} кр.
                 </strong>
               </td>
-              <td>
-                <TradeAction
-                  action="buy"
-                  id={offer.id}
-                  name={offer.name}
-                  label="Купить"
-                  sharedReason={reason}
-                  submitTrade={submitTrade}
-                  describedBy={offer.stock <= 0 ? stockId : undefined}
-                  reason={
-                    offer.stock <= 0
-                      ? 'Распродано'
-                      : balance < offer.price
-                        ? `Не хватает ${formatMoney(offer.price - balance)} кр.`
-                        : null
-                  }
-                />
-              </td>
+              {!catalogOnly && (
+                <td>
+                  <TradeAction
+                    action="buy"
+                    id={offer.id}
+                    name={offer.name}
+                    label="Купить"
+                    sharedReason={reason}
+                    submitTrade={submitTrade}
+                    describedBy={offer.stock <= 0 ? stockId : undefined}
+                    reason={
+                      offer.stock <= 0
+                        ? 'Распродано'
+                        : balance < offer.price
+                          ? `Не хватает ${formatMoney(offer.price - balance)} кр.`
+                          : null
+                    }
+                  />
+                </td>
+              )}
             </tr>
             {receipt?.action === 'buy' && receipt.id === offer.id && (
-              <ReceiptRow receipt={receipt} columns={4} />
+              <ReceiptRow receipt={receipt} columns={headings.length} />
             )}
           </tbody>
         );

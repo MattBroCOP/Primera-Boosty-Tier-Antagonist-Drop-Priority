@@ -405,7 +405,7 @@
 			"pickups" = pickups,
 			"canReview" = order.can_review(member, manages_budget),
 			"canPropose" = is_cargo && can_quote,
-			"canApprove" = manages_budget && order.status == "proposed" && order.expires > world.time,
+			"canApprove" = role && role == order_approval_role(order.department_id) && order.status == "proposed" && order.expires > world.time,
 			"canCancel" = (is_cargo || manages_budget) && can_quote,
 			"canDispatch" = is_cargo && order.delivered < order.purchased,
 			"canReceive" = role != COMMAND_TABLET_ADJUTANT && (manages_budget || is_recipient) && order.received < order.delivered,

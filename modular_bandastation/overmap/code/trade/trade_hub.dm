@@ -351,6 +351,8 @@
 		if(reason)
 			return trade_result(result, FALSE, reason)
 	else
+		if(GLOB.command_tablets.enabled())
+			return trade_result(result, FALSE, "Для оплаты из бюджета карго нужна согласованная заявка из командного планшета.")
 		reason = trade_hub_cargo_payment_reason(user, terminal)
 		if(reason)
 			return trade_result(result, FALSE, reason)
@@ -669,7 +671,7 @@
 		return "Для расчёта наличными подойдите к терминалу."
 	return null
 
-/// Station cargo credentials authorize department purchases except when presented by an independently funded patrol.
+/// Station cargo credentials authorize trading on behalf of Cargo, except for independently funded patrols.
 /proc/trade_hub_cargo_payment_reason(mob/user, obj/machinery/computer/trade_hub/terminal)
 	if(user?.uses_patrol_budget())
 		return "Патруль снабжается за счёт эсминца. Выберите личные наличные."
@@ -741,6 +743,7 @@
 		"output_reason" = output_reason,
 		"receipt" = LAZYACCESS(receipts, user),
 		"cargo_access" = cargo_access,
+		"cargo_purchase_requires_order" = GLOB.command_tablets.enabled(),
 		"cash_reason" = cash_reason,
 		"cash_balance" = tender?.get_item_credit_value() || 0,
 		"balance" = cargo_access && account ? (account.account_balance - account.command_tablet_reserved) : 0,

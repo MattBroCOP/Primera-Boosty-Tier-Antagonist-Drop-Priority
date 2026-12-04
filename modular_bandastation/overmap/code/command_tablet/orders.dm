@@ -109,6 +109,7 @@
 	if(!order)
 		return "Заявка недоступна."
 	var/manages_budget = can_spend(role, order.department_id)
+	var/approves_price = role && role == order_approval_role(order.department_id)
 	var/is_cargo = role == ACCOUNT_CAR
 	var/comment = command_tablet_text(params["comment"], 400)
 	var/datum/bank_account/department/account = SSeconomy.get_dep_account(order.department_id)
@@ -132,7 +133,7 @@
 				return "Согласование недоступно."
 			return propose_order(order, member, params, user)
 		if("approve_order")
-			if(!manages_budget || order.status != "proposed" || order.expires <= world.time || !order.hub_ref?.resolve())
+			if(!approves_price || order.status != "proposed" || order.expires <= world.time || !order.hub_ref?.resolve())
 				return "Предложение уже недоступно."
 			var/amount = order.unit_price * (order.count - order.purchased)
 			if(!account?.command_tablet_reserve(amount))
@@ -148,7 +149,7 @@
 			order.status = "canceled"
 			order.append_event("Остаток отменён", member.name, comment)
 		if("return_order")
-			if(!manages_budget || order.status != "proposed")
+			if(!approves_price || order.status != "proposed")
 				return "Предложение недоступно для пересмотра."
 			order.status = "submitted"
 			order.append_event("Запрошен пересмотр", member.name, comment)
@@ -214,8 +215,12 @@
 	order.expires = world.time + (minutes MINUTES)
 	order.expiry_timer = addtimer(CALLBACK(order, TYPE_PROC_REF(/datum/command_tablet_order, expire)), minutes MINUTES, TIMER_STOPPABLE)
 	order.append_event("Выставлено предложение", member.name, "[pack.name] · [hub.name] · до [unit_price] кр. за ящик")
-	notify_role(department_role(order.department_id), "Для заявки №[order.id] выставлено предложение.")
+	notify_role(order_approval_role(order.department_id), "Для заявки №[order.id] выставлено предложение.")
 	return null
+
+/// Cargo prepares the prices, so the captain authorizes purchases on its account.
+/datum/command_tablet_service/proc/order_approval_role(department_id)
+	return department_id == ACCOUNT_CAR ? COMMAND_TABLET_CAPTAIN : department_role(department_id)
 
 /datum/command_tablet_service/proc/department_role(department_id)
 	if(department_id == ACCOUNT_COM)
