@@ -416,30 +416,56 @@
 	TEST_ASSERT_NULL(unit.get_active_held_item(), "Using the manipulator again must drop the item.")
 	TEST_ASSERT_EQUAL(tool.loc, get_turf(unit), "Dropping must return the actual item to the floor.")
 
+/// Index the actual Orbit rows by target so other fixtures cannot affect the assertions.
+/datum/unit_test/tanya_relay_orbit/proc/delta_rows(mob/viewer)
+	var/list/data = GLOB.orbit_menu.ui_static_data(viewer)
+	var/list/rows = list()
+	for(var/list/entry in data["delta_droids"])
+		rows[entry["ref"]] = entry["full_name"]
+	return rows
+
 /datum/unit_test/tanya_relay_orbit/Run()
-	var/obj/machinery/tanya_relay/relay = allocate(/obj/machinery/tanya_relay, run_loc_floor_bottom_left)
-	TEST_ASSERT_EQUAL(relay.name, "Таня - ИИ", "The mapped machine must use the relay display name.")
-	TEST_ASSERT_NULL(relay.operator.mind, "The relay must be discoverable without a pilot.")
-	var/list/orbit_data = GLOB.orbit_menu.ui_static_data(relay.operator)
-	var/found_relay = FALSE
-	for(var/list/entry in orbit_data["delta_droids"])
-		if(entry["ref"] == REF(relay.operator))
-			TEST_ASSERT_EQUAL(entry["full_name"], "Таня - ИИ", "Orbit must display the relay's name.")
-			found_relay = TRUE
-			break
-	TEST_ASSERT(found_relay, "The relay must be listed under Delta-817.")
-	var/mob/living/basic/tanya_droid/unit = allocate(/mob/living/basic/tanya_droid, run_loc_floor_bottom_left)
-	TEST_ASSERT_NULL(unit.mind, "The fixture must exercise the autonomous-body filter.")
-	for(var/attempt in 1 to 2)
-		var/list/data = GLOB.orbit_menu.ui_static_data(unit)
-		var/matched = FALSE
-		for(var/list/entry in data["delta_droids"])
-			if(entry["ref"] == REF(unit))
-				matched = TRUE
-				break
-		TEST_ASSERT(matched, "Both autonomous and dead bodies must be discoverable under Delta-817.")
-		if(attempt == 1)
-			unit.death()
+	var/turf/home = run_loc_floor_bottom_left
+	var/obj/machinery/tanya_relay/relay = allocate(/obj/machinery/tanya_relay, home)
+	var/obj/machinery/tanya_relay/other = allocate(/obj/machinery/tanya_relay, home)
+	var/obj/item/tanya_chassis/chassis = allocate(/obj/item/tanya_chassis, relay)
+	TEST_ASSERT(relay.launch(chassis, home), "The test droid must deploy from its own relay.")
+	var/mob/living/basic/tanya_droid/unit = relay.droids[1]
+	var/mob/dead/observer/ghost = allocate(/mob/dead/observer, home)
+	var/operator_ref = REF(relay.operator)
+	var/unit_ref = REF(unit)
+	var/datum/client_interface/pilot = allocate(/datum/client_interface)
+	unit.mock_client = pilot
+	var/list/rows = delta_rows(ghost)
+	TEST_ASSERT(!(operator_ref in rows) && !(unit_ref in rows), "A guest in a droid must not reveal an unoccupied relay.")
+
+	unit.mock_client = null
+	relay.operator.mock_client = pilot
+	rows = delta_rows(ghost)
+	TEST_ASSERT_EQUAL(rows[operator_ref], "Таня - ИИ", "An occupied relay must appear under its display name.")
+	TEST_ASSERT(unit_ref in rows, "An autonomous droid belonging to an occupied relay must be listed.")
+	TEST_ASSERT(!(REF(other.operator) in rows), "One operator must not reveal a different relay.")
+	unit.mock_client = allocate(/datum/client_interface)
+	rows = delta_rows(ghost)
+	TEST_ASSERT_EQUAL(rows[unit_ref], "[unit.network_name()] · Под управлением", "A guest-piloted droid must be listed under its own active relay.")
+
+	relay.operator.mock_client = null
+	relay.controlled = unit
+	unit.mock_client = pilot
+	rows = delta_rows(ghost)
+	TEST_ASSERT((operator_ref in rows) && (unit_ref in rows), "The squad must stay visible during personal drone control.")
+	unit.mock_client = null
+	ghost.orbiting_ref = unit_ref
+	TEST_ASSERT_NULL(GLOB.orbit_menu.get_currently_orbiting(ghost), "A disconnected operator must invalidate a stale Orbit selection.")
+
+	relay.controlled = null
+	relay.operator.mock_client = pilot
+	unit.death()
+	rows = delta_rows(ghost)
+	TEST_ASSERT(unit_ref in rows, "A deployed wreck must remain listed while its operator is online.")
+	relay.operator.mock_client = null
+	rows = delta_rows(ghost)
+	TEST_ASSERT(!(operator_ref in rows) && !(unit_ref in rows), "The empty relay and its wreck must disappear together.")
 
 /obj/machinery/camera/tanya_test
 	view_range = 1

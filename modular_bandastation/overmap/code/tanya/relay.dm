@@ -75,6 +75,7 @@
 	operator = new(src, src)
 	operator.name = profile.role_name
 	operator.real_name = profile.role_name
+	RegisterSignals(operator, list(COMSIG_MOB_LOGIN, COMSIG_MOB_LOGOUT), PROC_REF(refresh_ghost_orbit))
 
 /obj/machinery/tanya_relay/Destroy()
 	clear_camera()
@@ -102,6 +103,16 @@
 	QDEL_NULL(operator)
 	QDEL_NULL(profile)
 	return ..()
+
+/// The operator may be at the console or piloting one chassis personally.
+/obj/machinery/tanya_relay/proc/has_online_operator()
+	var/mob/pilot = controlled || operator
+	return !QDELETED(pilot) && !!GET_CLIENT(pilot)
+
+/obj/machinery/tanya_relay/proc/refresh_ghost_orbit(datum/source)
+	SIGNAL_HANDLER
+	// Login and Logout can both fire during one mind transfer. Refresh after it settles.
+	addtimer(CALLBACK(GLOB.orbit_menu, TYPE_PROC_REF(/datum, update_static_data_for_all_viewers)), 1, TIMER_UNIQUE)
 
 /// Whether this actor is the operator and currently allowed to issue commands.
 /obj/machinery/tanya_relay/proc/can_operate(mob/actor)
@@ -320,6 +331,7 @@
 	unit.clear_order()
 	unit.clear_module_actions()
 	controlled = unit
+	RegisterSignals(unit, list(COMSIG_MOB_LOGIN, COMSIG_MOB_LOGOUT), PROC_REF(refresh_ghost_orbit))
 	operator.mind.transfer_to(unit)
 	if(unit.mind)
 		unit.reset_perspective()
@@ -333,6 +345,7 @@
 	if(controlled != unit)
 		return
 	unit.clear_module_actions()
+	UnregisterSignal(unit, list(COMSIG_MOB_LOGIN, COMSIG_MOB_LOGOUT))
 	controlled = null
 	if(QDELETED(src) || QDELETED(operator) || operator.stat == DEAD || !unit.mind)
 		return

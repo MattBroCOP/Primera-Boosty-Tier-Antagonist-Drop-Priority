@@ -100,7 +100,7 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
 			var/status = "Автономный"
 			if(droid.stat == DEAD)
 				status = "Мёртв"
-			else if(droid.client)
+			else if(GET_CLIENT(droid))
 				status = "Под управлением"
 			else if(droid.mind || droid.key)
 				status = "ССД"
@@ -334,9 +334,15 @@ GLOBAL_DATUM_INIT(orbit_menu, /datum/orbit_menu, new)
 /datum/orbit_menu/proc/validate_mob_poi(datum/point_of_interest/mob_poi/potential_poi)
 	var/mob/potential_mob_poi = potential_poi.target
 	if(istype(potential_mob_poi, /mob/living/basic/tanya_operator))
-		return potential_poi.validate()
+		var/mob/living/basic/tanya_operator/operator = potential_mob_poi
+		var/obj/machinery/tanya_relay/relay = operator.tanya_ref?.resolve()
+		return relay?.has_online_operator() && potential_poi.validate()
 	if(istype(potential_mob_poi, /mob/living/basic/tanya_droid))
-		return isturf(potential_mob_poi.loc) && potential_poi.validate()
+		var/mob/living/basic/tanya_droid/droid = potential_mob_poi
+		var/obj/machinery/tanya_relay/relay = droid.tanya_ref?.resolve()
+		if(!relay && droid.stat == DEAD)
+			relay = droid.wreck_relay_ref?.resolve()
+		return isturf(droid.loc) && relay?.has_online_operator() && potential_poi.validate()
 	if(!potential_mob_poi.mind && !potential_mob_poi.ckey)
 		if(!mob_allowed_typecache)
 			mob_allowed_typecache = typecacheof(list(

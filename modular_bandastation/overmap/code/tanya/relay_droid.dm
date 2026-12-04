@@ -96,6 +96,8 @@
 	ai_controller = /datum/ai_controller/basic_controller/tanya_droid
 	/// Installation which owns this body and its communications.
 	var/datum/weakref/tanya_ref
+	/// Orbit affiliation of a wreck after its command link is cleared on death.
+	var/datum/weakref/wreck_relay_ref
 	/// Sector entered on the last launch.
 	var/datum/weakref/sector_ref
 	/// Map site entered by a remote launch.
@@ -167,6 +169,8 @@
 	return can_hold_items(item) && ..()
 
 /mob/living/basic/tanya_droid/death(gibbed)
+	if(tanya_ref)
+		wreck_relay_ref = tanya_ref
 	cancel_combat_mode_transition()
 	clear_module_actions()
 	var/obj/machinery/tanya_relay/relay = tanya_ref?.resolve()
