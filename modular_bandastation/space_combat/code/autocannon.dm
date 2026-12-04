@@ -133,15 +133,17 @@
 /obj/machinery/overmap_autocannon/proc/hardware_ready(obj/docking_port/mobile/overmap_ship/ship)
 	return is_mounted(ship) && !panel_open && !(machine_stat & (NOPOWER|BROKEN|MAINT))
 
-/** Match the shuttered feed through the intervening hull tile even if the native shuttle rotates. */
+/** Find the interior feed on the rear or sides of the mount. */
 /obj/machinery/overmap_autocannon/proc/interior_loader()
 	if(!ammo_type)
 		return null
 	for(var/inlet_dir in list(REVERSE_DIR(dir), turn(dir, 90), turn(dir, -90)))
-		var/turf/inlet = get_step(get_step(src, inlet_dir), inlet_dir)
-		for(var/obj/machinery/overmap_autocannon_loader/loader in inlet)
-			if(!QDELETED(loader) && loader.mounted_gun() == src)
-				return loader
+		var/atom/inlet = src
+		for(var/distance in 1 to 2)
+			inlet = get_step(inlet, inlet_dir)
+			for(var/obj/machinery/overmap_autocannon_loader/loader in inlet)
+				if(!QDELETED(loader) && loader.mounted_gun() == src)
+					return loader
 
 /obj/machinery/overmap_autocannon/proc/firing_muzzle()
 	return clear_muzzle_ahead(src)
@@ -309,7 +311,10 @@
 	return ..()
 
 /obj/machinery/overmap_autocannon_loader/proc/mounted_gun()
-	var/turf/outlet = get_step(get_step(src, dir), dir)
+	return mounted_gun_at(get_step(get_step(src, dir), dir))
+
+/// A feed outlet must match the gun's ammunition and alignment on the same hull.
+/obj/machinery/overmap_autocannon_loader/proc/mounted_gun_at(turf/outlet)
 	var/obj/machinery/overmap_autocannon/gun = locate() in outlet
 	if(QDELETED(gun) || gun.ammo_type != ammo_type || !anchored || !(gun.dir in list(dir, turn(dir, 90), turn(dir, -90))))
 		return null
@@ -425,6 +430,9 @@
 	. = ..()
 	AddElement(/datum/element/simple_rotation)
 
+/obj/machinery/overmap_autocannon_loader/compact/mounted_gun()
+	return mounted_gun_at(get_step(src, dir)) || ..()
+
 /obj/machinery/overmap_autocannon_loader/compact/examine(mob/user)
 	. = ..()
 	if(anchored)
@@ -433,7 +441,7 @@
 			. += span_notice("Лоток подключён к орудию «[gun.name]».")
 		. += span_notice("Лоток можно открутить от пола гаечным ключом.")
 	else
-		. += span_notice("Установите лоток внутри корпуса в двух клетках от орудия. Поверните его к орудию через Alt + щелчок и закрепите гаечным ключом.")
+		. += span_notice("Установите лоток внутри корпуса вплотную к орудию или через одну клетку. Поверните его к орудию через Alt + щелчок и закрепите гаечным ключом.")
 
 /obj/machinery/overmap_autocannon_loader/compact/wrench_act(mob/living/user, obj/item/tool)
 	if(default_unfasten_wrench(user, tool) != SUCCESSFUL_UNFASTEN)
