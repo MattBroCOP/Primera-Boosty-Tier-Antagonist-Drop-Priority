@@ -9,7 +9,14 @@ import {
   TextArea,
 } from 'tgui-core/components';
 import { useBackend } from '../../backend';
-import { type CommandData, type Task, taskStates, wholeNumber } from './data';
+import {
+  type CommandData,
+  type CrewMember,
+  type Entry,
+  type Task,
+  taskStates,
+  wholeNumber,
+} from './data';
 import { crewOption, EntrySelect, Status } from './Fields';
 
 const taskFilters = [
@@ -86,8 +93,11 @@ export function Tasks(props: {
                   <Box bold style={{ overflowWrap: 'anywhere' }}>
                     {row.title}
                   </Box>
-                  <Box color="label">
+                  <Box color="label" style={{ overflowWrap: 'anywhere' }}>
                     {employee ? `От ${row.author}` : row.target}
+                    {employee &&
+                      (row.assignees?.length ?? 0) > 1 &&
+                      ` · Исполнители — ${row.target}`}
                   </Box>
                 </Stack.Item>
                 <Stack.Item>
@@ -111,11 +121,86 @@ export function Tasks(props: {
   );
 }
 
+function AssigneePicker(props: {
+  crew: CrewMember[];
+  selected: Entry[];
+  onChange: (selected: Entry[]) => void;
+}) {
+  const { crew, selected, onChange } = props;
+  const [query, setQuery] = useState('');
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return crew.filter((entry) =>
+      crewOption(entry).name.toLowerCase().includes(term),
+    );
+  }, [crew, query]);
+
+  const remove = (id: string) =>
+    onChange(selected.filter((entry) => entry.id !== id));
+
+  return (
+    <Stack vertical>
+      {selected.length > 0 && (
+        <Stack.Item>
+          <Stack wrap="wrap">
+            {selected.map((entry) => (
+              <Stack.Item key={entry.id}>
+                <Button
+                  compact
+                  icon="xmark"
+                  tooltip={`Убрать ${entry.name} из исполнителей`}
+                  onClick={() => remove(entry.id)}
+                >
+                  {entry.name}
+                </Button>
+              </Stack.Item>
+            ))}
+          </Stack>
+        </Stack.Item>
+      )}
+      <Stack.Item>
+        <Input
+          fluid
+          value={query}
+          onChange={setQuery}
+          placeholder="Поиск по имени или должности"
+        />
+      </Stack.Item>
+      <Stack.Item>
+        <Box maxHeight={8} style={{ overflowY: 'auto' }}>
+          {visible.map((entry) => {
+            const checked = selected.some((member) => member.id === entry.id);
+            return (
+              <Button.Checkbox
+                key={entry.id}
+                fluid
+                checked={checked}
+                onClick={() =>
+                  checked ? remove(entry.id) : onChange([...selected, entry])
+                }
+              >
+                {crewOption(entry).name}
+              </Button.Checkbox>
+            );
+          })}
+          {!visible.length && (
+            <Box color="label">
+              {crew.length
+                ? 'Сотрудники не найдены.'
+                : 'Нет доступных сотрудников.'}
+            </Box>
+          )}
+        </Box>
+      </Stack.Item>
+    </Stack>
+  );
+}
+
 function TaskForm(props: { close: () => void }) {
   const { act, data } = useBackend<CommandData>();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [target, setTarget] = useState('');
+  const [assignees, setAssignees] = useState<Entry[]>([]);
   const [role, setRole] = useState('');
   const [priority, setPriority] = useState('');
   const [deadline, setDeadline] = useState('');
@@ -125,7 +210,11 @@ function TaskForm(props: { close: () => void }) {
   const roles = (data.roles ?? []).filter(
     (entry) => entry.id !== 'adjunct' && entry.id !== 'captain',
   );
-  const validTarget = crew.some((entry) => entry.id === target);
+  const validAssignees =
+    assignees.length > 0 &&
+    assignees.every((entry) =>
+      crew.some((candidate) => candidate.id === entry.id),
+    );
   const validRole = data.canAdmin && roles.some((entry) => entry.id === role);
   const minutes = wholeNumber(deadline);
 
@@ -159,16 +248,14 @@ function TaskForm(props: { close: () => void }) {
             placeholder="Что нужно сделать"
           />
         </LabeledList.Item>
-        <LabeledList.Item label="Исполнитель">
-          <EntrySelect
-            options={crew.map(crewOption)}
-            value={target}
-            placeholder="Выберите сотрудника"
-            onChange={(value) => {
-              setTarget(value);
+        <LabeledList.Item label="Исполнители">
+          <AssigneePicker
+            crew={crew}
+            selected={assignees}
+            onChange={(selected) => {
+              setAssignees(selected);
               setRole('');
             }}
-            search
           />
         </LabeledList.Item>
         {!!data.canAdmin && roles.length > 0 && (
@@ -179,7 +266,7 @@ function TaskForm(props: { close: () => void }) {
               placeholder="Выберите командную роль"
               onChange={(value) => {
                 setRole(value);
-                setTarget('');
+                setAssignees([]);
               }}
             />
           </LabeledList.Item>
@@ -210,14 +297,14 @@ function TaskForm(props: { close: () => void }) {
           disabled={
             !title.trim() ||
             !description.trim() ||
-            (!validTarget && !validRole) ||
+            (!validAssignees && !validRole) ||
             (!!deadline && !minutes)
           }
           onClick={() => {
             act('create_task', {
               title: title.trim(),
               description: description.trim(),
-              target: target || undefined,
+              targets: role ? undefined : assignees.map((entry) => entry.id),
               role: role || undefined,
               priority: priority || undefined,
               deadline: minutes ? `${minutes} мин.` : undefined,
@@ -236,13 +323,19 @@ function TaskDetail(props: { task: Task; close: () => void }) {
   const { task, close } = props;
   const { act, data } = useBackend<CommandData>();
   const [comment, setComment] = useState('');
-  const [assignee, setAssignee] = useState('');
+  const [assignees, setAssignees] = useState<Entry[]>();
   const active = task.status !== 'closed' && task.status !== 'canceled';
   const report = active && !!task.canReport && !data.adjunct;
   const manage = active && !!task.canClose && !data.adjunct;
   const crew = (data.crew ?? []).filter(
     (entry) => entry.canTask == null || entry.canTask,
   );
+  const currentAssignees = task.assignees ?? [];
+  const changedAssignees =
+    assignees?.length !== currentAssignees.length ||
+    assignees.some(
+      (entry) => !currentAssignees.some((current) => current.id === entry.id),
+    );
   const update = (status: string) => {
     act('update_task', { id: task.id, status, comment: comment.trim() });
     setComment('');
@@ -262,7 +355,9 @@ function TaskDetail(props: { task: Task; close: () => void }) {
           <Status value={task.status} states={taskStates} />
         </LabeledList.Item>
         <LabeledList.Item label="Автор">{task.author}</LabeledList.Item>
-        <LabeledList.Item label="Исполнитель">{task.target}</LabeledList.Item>
+        <LabeledList.Item label="Исполнители">
+          <Box style={{ overflowWrap: 'anywhere' }}>{task.target}</Box>
+        </LabeledList.Item>
         {task.priority && (
           <LabeledList.Item label="Приоритет">
             {task.priority === 'urgent'
@@ -345,34 +440,53 @@ function TaskDetail(props: { task: Task; close: () => void }) {
             )}
           </Box>
           {manage && crew.length > 0 && (
-            <Stack align="center" mt={1}>
-              <Stack.Item grow>
-                <EntrySelect
-                  options={crew.map(crewOption)}
-                  value={assignee}
-                  onChange={setAssignee}
-                  placeholder="Другой исполнитель"
-                  search
-                />
-              </Stack.Item>
-              <Stack.Item>
+            <Box mt={1}>
+              {assignees ? (
+                <>
+                  <AssigneePicker
+                    crew={crew}
+                    selected={assignees}
+                    onChange={setAssignees}
+                  />
+                  <Box mt={1}>
+                    <Button
+                      icon="check"
+                      disabled={
+                        !changedAssignees ||
+                        !assignees.length ||
+                        assignees.some(
+                          (entry) =>
+                            !crew.some(
+                              (candidate) => candidate.id === entry.id,
+                            ),
+                        )
+                      }
+                      onClick={() => {
+                        act('update_task', {
+                          id: task.id,
+                          targets: assignees.map((entry) => entry.id),
+                          comment: comment.trim(),
+                        });
+                        setAssignees(undefined);
+                        setComment('');
+                      }}
+                    >
+                      Сохранить исполнителей
+                    </Button>
+                    <Button onClick={() => setAssignees(undefined)}>
+                      Свернуть
+                    </Button>
+                  </Box>
+                </>
+              ) : (
                 <Button
                   icon="user-pen"
-                  disabled={!crew.some((entry) => entry.id === assignee)}
-                  onClick={() => {
-                    act('update_task', {
-                      id: task.id,
-                      target: assignee,
-                      comment: comment.trim(),
-                    });
-                    setAssignee('');
-                    setComment('');
-                  }}
+                  onClick={() => setAssignees(currentAssignees)}
                 >
-                  Переназначить
+                  Изменить исполнителей
                 </Button>
-              </Stack.Item>
-            </Stack>
+              )}
+            </Box>
           )}
         </Box>
       )}

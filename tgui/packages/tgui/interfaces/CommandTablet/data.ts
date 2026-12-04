@@ -36,6 +36,7 @@ export type Task = {
   status: string;
   author: string;
   target: string;
+  assignees?: Entry[];
   comment?: string;
   priority?: string;
   deadline?: string;

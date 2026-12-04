@@ -1,12 +1,12 @@
-/// A task to a crew member, or to the current holder of a leadership role.
+/// A task for named crew members or the current holder of a leadership role.
 /datum/command_tablet_task
 	var/id
 	var/title
 	var/description
 	var/department
 	var/author_name
-	var/target_ref
-	var/target_name
+	/// Manifest references keyed to the names recorded when the task was assigned.
+	var/list/assignees = list()
 	var/target_role
 	var/status = "new"
 	var/comment = ""
@@ -15,7 +15,13 @@
 	var/list/history = list()
 
 /datum/command_tablet_task/proc/is_assignee(datum/record/crew/member, role)
-	return target_role ? (role == target_role) : (target_ref == REF(member))
+	return target_role ? (role == target_role) : (REF(member) in assignees)
+
+/datum/command_tablet_task/proc/assignee_names()
+	var/list/names = list()
+	for(var/assignee_id in assignees)
+		names += assignees[assignee_id]
+	return names.Join(", ")
 
 /datum/command_tablet_task/proc/can_manage(datum/record/crew/member, role)
 	if(role == COMMAND_TABLET_ADJUTANT)
@@ -31,17 +37,35 @@
 		"reference" = id,
 	))
 
+/// Validate the entire selection before creating or altering a task.
+/datum/command_tablet_service/proc/task_assignees(role, targets, legacy_target)
+	if(isnull(targets) && istext(legacy_target))
+		targets = list(legacy_target)
+	if(!islist(targets) || !length(targets) || length(targets) > length(GLOB.manifest.general))
+		return null
+	var/list/assignees = list()
+	for(var/target_id in targets)
+		var/datum/record/crew/target = crew_member(target_id)
+		if(!target || !allows_employee(role, target))
+			return null
+		assignees[REF(target)] = target.name
+	return assignees
+
 /datum/command_tablet_service/proc/create_task(datum/record/crew/member, role, list/params)
 	var/title = command_tablet_text(params["title"], 120)
 	if(!length(title))
 		return "Введите название поручения."
 	var/target_role = params["role"]
-	var/datum/record/crew/target = crew_member(params["target"])
+	var/list/assignees
 	if(target_role)
-		if(role != COMMAND_TABLET_CAPTAIN || !(target_role in role_names) || (target_role in list(COMMAND_TABLET_CAPTAIN, COMMAND_TABLET_ADJUTANT)))
+		if(role != COMMAND_TABLET_CAPTAIN || !istext(target_role) || !(target_role in role_names) || (target_role in list(COMMAND_TABLET_CAPTAIN, COMMAND_TABLET_ADJUTANT)))
 			return "Выберите руководящую роль."
-	else if(!target || !allows_employee(role, target))
-		return "Выберите сотрудника своего отдела."
+		if(!isnull(params["targets"]) || params["target"])
+			return "Выберите сотрудников или одну руководящую роль."
+	else
+		assignees = task_assignees(role, params["targets"], params["target"])
+		if(!assignees)
+			return "Выберите доступных исполнителей."
 
 	var/datum/command_tablet_task/task = new
 	task.id = new_id()
@@ -51,16 +75,17 @@
 	task.deadline = command_tablet_text(params["deadline"], 40)
 	task.department = role
 	task.author_name = member.name
+	task.target_role = target_role
+	if(assignees)
+		task.assignees = assignees
+	tasks[task.id] = task
+	var/assigned_to = target_role ? role_names[target_role] : task.assignee_names()
+	task.record_change(member, "new", "[title] · [assigned_to]")
 	if(target_role)
-		task.target_role = target_role
-		task.target_name = role_names[target_role]
 		notify_role(target_role, "Новое поручение: [title].")
 	else
-		task.target_ref = REF(target)
-		task.target_name = target.name
-		notify_member(target, "Новое поручение: [title].")
-	tasks[task.id] = task
-	task.record_change(member, "new", title)
+		for(var/assignee_id in task.assignees)
+			notify_member(crew_member(assignee_id), "Новое поручение: [title].")
 	return null
 
 /datum/command_tablet_service/proc/update_task(datum/record/crew/member, role, list/params)
@@ -73,17 +98,25 @@
 	var/new_status = params["status"]
 	var/comment = command_tablet_text(params["comment"], 600)
 	var/can_manage = task.can_manage(member, role)
-	if(params["target"])
-		var/datum/record/crew/target = crew_member(params["target"])
-		if(!can_manage || !target || !allows_employee(role, target))
-			return "Сотрудник недоступен для переназначения."
+	if(!isnull(params["targets"]) || !isnull(params["target"]))
+		if(!can_manage)
+			return "Изменить исполнителей может руководитель."
+		var/list/assignees = task_assignees(role, params["targets"], params["target"])
+		if(!assignees)
+			return "Выберите доступных исполнителей."
+		var/list/added = assignees - task.assignees
+		if(!task.target_role && !length(added) && length(assignees) == length(task.assignees))
+			return "Состав исполнителей уже сохранён."
 		task.target_role = null
-		task.target_ref = REF(target)
-		task.target_name = target.name
-		task.status = "new"
-		task.comment = comment
-		task.record_change(member, "new", "Переназначено: [target.name]. [comment]")
-		notify_member(target, "Вам передано поручение: [task.title].")
+		task.assignees = assignees
+		var/replaced_all = length(added) == length(assignees)
+		if(replaced_all)
+			task.status = "new"
+		if(replaced_all || length(comment))
+			task.comment = comment
+		task.record_change(member, task.status, "Обновлён состав исполнителей — [task.assignee_names()]. [comment]")
+		for(var/assignee_id in added)
+			notify_member(crew_member(assignee_id), "Вам передано поручение: [task.title].")
 		return null
 	if(new_status == task.status)
 		return "Этот статус уже установлен."

@@ -341,13 +341,17 @@
 		if(!manages_task && !is_assignee && !(role in list(COMMAND_TABLET_CAPTAIN, COMMAND_TABLET_ADJUTANT)))
 			continue
 		var/is_open = !(task.status in list("closed", "canceled"))
+		var/list/assignee_data = list()
+		for(var/assignee_id in task.assignees)
+			assignee_data += list(list("id" = assignee_id, "name" = task.assignees[assignee_id]))
 		result += list(list(
 			"id" = task_id,
 			"title" = task.title,
 			"description" = task.description,
 			"status" = task.status,
 			"author" = task.author_name,
-			"target" = task.target_name,
+			"target" = task.target_role ? role_names[task.target_role] : task.assignee_names(),
+			"assignees" = assignee_data,
 			"priority" = task.priority,
 			"deadline" = task.deadline,
 			"comment" = task.comment,

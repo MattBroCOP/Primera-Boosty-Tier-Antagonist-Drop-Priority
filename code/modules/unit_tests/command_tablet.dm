@@ -285,3 +285,58 @@
 	allocated += captain_identity
 	TEST_ASSERT_EQUAL(service.get_role(captain_member), "captain", "The regular captain takes over even when entered in the manifest after registration.")
 	TEST_ASSERT_NULL(other_tablet.session.active_record(employee, other_tablet), "The acting captain's open session must lose access on captain arrival.")
+
+/datum/unit_test/command_tablet_task_assignees/Run()
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	var/datum/record/crew/captain = allocate(/datum/record/crew)
+	var/datum/record/crew/engineer = allocate(/datum/record/crew)
+	var/datum/record/crew/doctor = allocate(/datum/record/crew)
+	var/datum/record/crew/scientist = allocate(/datum/record/crew)
+	var/datum/record/crew/outsider = allocate(/datum/record/crew)
+	engineer.name = "Engineer"
+	doctor.name = "Doctor"
+	scientist.name = "Scientist"
+	service.captain_record = WEAKREF(captain)
+	service.assignments[REF(engineer)] = ACCOUNT_ENG
+	service.assignments[REF(doctor)] = ACCOUNT_MED
+	service.assignments[REF(scientist)] = ACCOUNT_SCI
+	var/captain_role = service.get_role(captain)
+	var/list/params = list("title" = "Inspect the station", "targets" = list(REF(engineer), REF(outsider)))
+	TEST_ASSERT_NOTNULL(service.create_task(captain, captain_role, params), "An ineligible member must invalidate the entire selection.")
+	TEST_ASSERT_EQUAL(length(service.tasks), 0, "An invalid selection must not create even a partial task.")
+	params["targets"] = list(REF(engineer), REF(doctor), REF(engineer))
+	TEST_ASSERT_NULL(service.create_task(captain, captain_role, params), "One task must accept two eligible assignees.")
+	var/datum/command_tablet_task/task = service.tasks[service.tasks[1]]
+	TEST_ASSERT_EQUAL(length(task.assignees), 2, "Duplicate identifiers must not create additional assignments.")
+	var/list/engineer_tasks = service.task_data(engineer, null)
+	var/list/doctor_tasks = service.task_data(doctor, null)
+	TEST_ASSERT_EQUAL(length(engineer_tasks), 1, "The first assignee can see the task in their PDA.")
+	TEST_ASSERT_EQUAL(length(doctor_tasks), 1, "The second assignee can see the task in their PDA.")
+	TEST_ASSERT_EQUAL(engineer_tasks[1]["id"], doctor_tasks[1]["id"], "Both assignees must see the same shared task.")
+	TEST_ASSERT_EQUAL(length(service.task_data(outsider, null)), 0, "An unrelated crew member must not see the task.")
+
+	var/list/report = list("id" = task.id, "status" = "working")
+	TEST_ASSERT_NOTNULL(service.update_task(outsider, null, report), "An unrelated crew member must not change progress.")
+	TEST_ASSERT_NULL(service.update_task(engineer, null, report), "The first assignee can start the shared task.")
+	report["status"] = "review"
+	TEST_ASSERT_NULL(service.update_task(doctor, null, report), "The second assignee can report the shared result.")
+	var/list/last_report = task.history[length(task.history)]
+	TEST_ASSERT_EQUAL(last_report["actor"], doctor.name, "The shared history must identify which assignee reported.")
+
+	var/list/reassign = list("id" = task.id, "targets" = list(REF(doctor), REF(outsider)))
+	TEST_ASSERT_NOTNULL(service.update_task(captain, captain_role, reassign), "An invalid group change must fail before editing the task.")
+	TEST_ASSERT(task.is_assignee(engineer, null), "An invalid group change must leave the existing assignments intact.")
+	reassign["targets"] = list(REF(doctor), REF(scientist))
+	TEST_ASSERT_NOTNULL(service.update_task(doctor, ACCOUNT_MED, reassign), "An assignee cannot change the rest of the group.")
+	TEST_ASSERT_NULL(service.update_task(captain, captain_role, reassign), "The manager can update the group on the same task.")
+	TEST_ASSERT_EQUAL(task.status, "review", "Retaining an assignee must preserve the team's shared progress.")
+	TEST_ASSERT_EQUAL(length(service.task_data(engineer, null)), 0, "A removed assignee loses access to the task.")
+	TEST_ASSERT_EQUAL(length(service.task_data(scientist, null)), 1, "The added assignee sees the original task.")
+	TEST_ASSERT_NOTNULL(service.update_task(captain, captain_role, reassign), "A repeated group update must not append another history entry.")
+
+	params = list("title" = "Legacy task", "target" = REF(engineer))
+	TEST_ASSERT_NULL(service.create_task(captain, captain_role, params), "A legacy request with one named assignee must still work.")
+	TEST_ASSERT_EQUAL(length(service.task_data(engineer, null)), 1, "A single named assignee must still see their task.")
+	params = list("title" = "Role task", "role" = ACCOUNT_ENG)
+	TEST_ASSERT_NULL(service.create_task(captain, captain_role, params), "A captain can still create a task tied to a leadership role.")
+	TEST_ASSERT_EQUAL(length(service.task_data(engineer, ACCOUNT_ENG)), 2, "The role holder can see the role-bound task as before.")
