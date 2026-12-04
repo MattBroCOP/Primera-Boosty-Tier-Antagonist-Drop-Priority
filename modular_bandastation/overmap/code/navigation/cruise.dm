@@ -2,6 +2,8 @@
 #define OVERMAP_CRUISE_PREP_TIME (7.5 SECONDS)
 /// Limit one sustained cruise burn before the drive must recover.
 #define OVERMAP_CRUISE_RUN_TIME (22 SECONDS)
+/// Give the ship's power network time to recover before releasing stalled automatic braking.
+#define OVERMAP_CRUISE_BRAKE_GRACE (4 SECONDS)
 /// Interval between restoring successive tactical systems.
 #define OVERMAP_CRUISE_BOOT_TIME (2 SECONDS)
 /// A confirmed crossing gives the crew time to react before the impact.
@@ -181,10 +183,12 @@
 	applied_main_throttle = forward_thrust = lateral_thrust = 0
 	braking = helm_engaged = stabilizing = pilot_brake && motion.speed > flight_speed_limit()
 	emergency_braking = FALSE
+	var/timestamp = max(world.time, motion.last_update)
 	if(braking)
 		cruise_phase = OVERMAP_CRUISE_BRAKING
+		cruise_deadline = timestamp + OVERMAP_CRUISE_BRAKE_GRACE
 	else
-		begin_cruise_reboot(max(world.time, motion.last_update))
+		begin_cruise_reboot(timestamp)
 		if(!pilot_brake)
 			status = "Круиз прерван: [reason]. Дрейф"
 	playsound(vessel, 'modular_bandastation/overmap/sound/engine/cruise_stop.ogg', 55, FALSE, extrarange = radius, pressure_affected = FALSE)
@@ -236,10 +240,16 @@
 			else if(timestamp >= cruise_deadline)
 				end_cruise("Крейсерский цикл завершён")
 		if(OVERMAP_CRUISE_BRAKING)
-			if(motion.speed <= flight_speed_limit())
-				braking = stabilizing = FALSE
-				helm_engaged = FALSE
-				begin_cruise_reboot(timestamp)
+			var/above_speed_limit = motion.speed > flight_speed_limit()
+			if(brake_decelerating)
+				cruise_deadline = timestamp + OVERMAP_CRUISE_BRAKE_GRACE
+			if(above_speed_limit && timestamp < cruise_deadline)
+				return
+			if(above_speed_limit)
+				cruise_reason = "Нет встречной тяги"
+				status = "Крейсерское торможение прервано: нет встречной тяги. Дрейф"
+			braking = stabilizing = helm_engaged = FALSE
+			begin_cruise_reboot(timestamp)
 		if(OVERMAP_CRUISE_REBOOT)
 			while(timestamp >= cruise_deadline && cruise_reboot_stage < OVERMAP_CRUISE_WEAPONS)
 				cruise_reboot_stage++
@@ -467,6 +477,7 @@ MAPPING_DIRECTIONAL_HELPERS(/obj/machinery/overmap_cruise_controller, APC_PIXEL_
 
 #undef OVERMAP_CRUISE_PREP_TIME
 #undef OVERMAP_CRUISE_RUN_TIME
+#undef OVERMAP_CRUISE_BRAKE_GRACE
 #undef OVERMAP_CRUISE_BOOT_TIME
 #undef OVERMAP_CRUISE_IMPACT_TIME
 #undef OVERMAP_CRUISE_CLEARANCE

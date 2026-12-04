@@ -158,7 +158,7 @@
 	TEST_ASSERT(abs(navigation.motion.velocity_x) < 2, "FA must reduce sideways drift using the mounted nozzles")
 	TEST_ASSERT_EQUAL(navigation.motion.velocity_y, 3, "Correcting sideways drift must preserve forward speed")
 
-/// Mandatory braking survives a complete loss of the physical nozzles' supply.
+/// A brief loss of power to the maneuvering nozzles must leave automatic braking armed.
 /datum/unit_test/overmap_thruster/cruise_brake_waits/Run()
 	install_flight_thrusters()
 	hull_area.requires_power = TRUE
@@ -183,6 +183,27 @@
 	TEST_ASSERT(navigation.cruise_reboot_stage && !navigation.kinetic_flight_ready(), "Power allocation must recover before the weapons")
 	chart.advance_to(start + 20 SECONDS)
 	TEST_ASSERT_EQUAL(navigation.cruise_phase, 0, "Reboot must finish on the sector clock")
+
+/// A lost reverse bank must release a stalled cruise brake without changing the hull's momentum.
+/datum/unit_test/overmap_thruster/cruise_brake_loses_reverse/Run()
+	install_flight_thrusters()
+	TEST_ASSERT(navigation.set_engines_running(TRUE), "The original main drive must still work")
+	var/datum/overmap/sector/chart = navigation.sector
+	var/start = chart.simulated_until
+	var/speed = navigation.flight_speed_limit() + 1
+	chart.place_ship_at_boundary(navigation, 0, 0, 0, 0, speed, start)
+	navigation.cruise_phase = 2 // Start with an active cruise before ordering a powered exit.
+	TEST_ASSERT(navigation.request_brake(), "The pilot must be able to order cruise braking")
+	for(var/obj/machinery/ship_engine/thruster/nozzle as anything in ship.thruster_list)
+		if(nozzle.exhaust_dir == NORTH)
+			nozzle.set_machine_stat(nozzle.machine_stat | BROKEN)
+	chart.advance_to(start + 6 SECONDS)
+	TEST_ASSERT(!navigation.braking && navigation.cruise_phase, "A brake with no counterthrust must give way to the staged reboot")
+	TEST_ASSERT_EQUAL(navigation.motion.velocity_y, speed, "Rebooting above normal speed must preserve inertial drift")
+	TEST_ASSERT(!navigation.kinetic_flight_ready(), "Weapons must still wait for their own reboot stage")
+	chart.advance_to(start + 20 SECONDS)
+	TEST_ASSERT(!navigation.cruise_phase && navigation.kinetic_flight_ready(), "The systems must recover while the hull is still drifting")
+	TEST_ASSERT(navigation.command_throttle(0), "The helm must accept manual orders again")
 
 /// A region narrower than one step must still earn exactly one delayed impact.
 /datum/unit_test/overmap_thruster/cruise_swept_impact/Run()
