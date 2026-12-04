@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
   Divider,
+  Icon,
   Input,
   LabeledList,
   Section,
@@ -12,36 +13,56 @@ import { useBackend } from '../../backend';
 import {
   type CommandData,
   type Entry,
-  isOrderDecision,
   type Order,
+  type OrderSource,
+  orderActionLabel,
   orderStates,
   wholeNumber,
 } from './data';
 import { Credits, crewOption, EntrySelect, Status } from './Fields';
+import { useReturnScroll } from './useReturnScroll';
 
+const cargo = { id: 'CAR', name: 'Снабжение' };
 const orderFilters = [
   { id: '', name: 'Все состояния' },
-  { id: 'decision', name: 'Требуют решения' },
   ...Object.entries(orderStates).map(([id, [name]]) => ({ id, name })),
 ];
 const cargoOrderFilters = [
-  ...orderFilters.slice(0, 2),
+  orderFilters[0],
   { id: 'to_buy', name: 'К закупке' },
   { id: 'to_deliver', name: 'К доставке' },
-  ...orderFilters.slice(2),
+  ...orderFilters.slice(1),
 ];
+const queueLabels = {
+  all: 'Все',
+  incoming: 'Входящие',
+  outgoing: 'Исходящие',
+  pending: 'Требуют решения',
+};
+type Queue = keyof typeof queueLabels;
+const emptyQueues: Record<Queue, string> = {
+  all: 'Заявок за смену пока нет.',
+  incoming: 'Вашему отделу пока ничего не заказали.',
+  outgoing: 'Ваш отдел пока не отправлял заявок.',
+  pending: 'Сейчас ни одна заявка не требует вашего решения.',
+};
 
 export function Orders(props: {
   reference?: string;
   decisionOnly?: boolean;
+  create?: boolean;
   openHistory?: (reference: string) => void;
 }) {
   const { data } = useBackend<CommandData>();
   const { orders = [], budgets = [], pda, requestDepartments } = data;
   const cargoView = !!(data.canCargo || data.cargoLogistics);
-  const [filter, setFilter] = useState(props.decisionOnly ? 'decision' : '');
+  const [filter, setFilter] = useState('');
+  const [queue, setQueue] = useState<Queue>(
+    props.decisionOnly ? 'pending' : 'all',
+  );
+  const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(props.reference ?? '');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(!!props.create);
   const sources = useMemo(
     () =>
       pda
@@ -49,28 +70,67 @@ export function Orders(props: {
         : budgets.filter((budget) => budget.canSpend),
     [pda, requestDepartments, budgets],
   );
-  const visible = useMemo(
-    () =>
-      orders.filter((order) => {
-        switch (filter) {
-          case 'decision':
-            return isOrderDecision(order);
-          case 'to_buy':
-            return order.status === 'approved' && order.purchased < order.count;
-          case 'to_deliver':
-            return order.purchased > order.delivered;
-          default:
-            return !filter || order.status === filter;
-        }
-      }),
-    [orders, filter],
-  );
+  const queues = useMemo(() => {
+    const accounts = new Set(sources.map((source) => source.id));
+    const all = [...orders].sort((a, b) => Number(b.id) - Number(a.id));
+    return {
+      all,
+      incoming: all.filter(
+        (row) =>
+          (row.supplier || cargo.id) === data.role &&
+          row.status !== 'department_review' &&
+          row.status !== 'rejected',
+      ),
+      outgoing: all.filter((row) => accounts.has(row.departmentId)),
+      pending: all.filter(orderActionLabel),
+    };
+  }, [orders, data.role, sources]);
+  const visible = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return queues[queue].filter((row) => {
+      if (
+        query &&
+        ![
+          `№${row.id}`,
+          row.title,
+          row.department,
+          row.supplierName || cargo.name,
+        ].some((value) => value.toLowerCase().includes(query))
+      )
+        return false;
+      switch (filter) {
+        case 'to_buy':
+          return row.status === 'approved' && row.purchased < row.count;
+        case 'to_deliver':
+          return row.purchased > row.delivered;
+        default:
+          return !filter || row.status === filter;
+      }
+    });
+  }, [queues, queue, filter, search]);
   const order = orders.find((order) => order.id === selected);
   const canCreate =
     !!(pda || data.canWrite) && !data.adjunct && sources.length > 0;
+  const savePosition = useReturnScroll(
+    creating && canCreate ? 'create' : order?.id,
+  );
+  const availableQueues: Queue[] = ['all'];
+  if (!data.adjunct) availableQueues.push('pending');
+  if (!pda && !data.adjunct) {
+    if (data.suppliers?.some((supplier) => supplier.id === data.role)) {
+      availableQueues.push('incoming');
+    }
+    if (sources.length) availableQueues.push('outgoing');
+  }
 
   if (creating && canCreate) {
-    return <OrderForm sources={sources} close={() => setCreating(false)} />;
+    return (
+      <OrderForm
+        sources={sources}
+        close={() => setCreating(false)}
+        openOrder={setSelected}
+      />
+    );
   }
   if (order) {
     return (
@@ -85,65 +145,117 @@ export function Orders(props: {
 
   return (
     <Section
-      title={
-        cargoView
-          ? 'Очередь снабжения'
-          : pda
-            ? 'Мои заявки и грузы'
-            : 'Ведомственные закупки'
-      }
+      title={pda && !cargoView ? 'Мои заявки и грузы' : 'Заявки отделов'}
       buttons={
         canCreate && (
-          <Button icon="plus" onClick={() => setCreating(true)}>
+          <Button
+            className="CommandTablet__primary"
+            icon="plus"
+            id="tablet-create-order"
+            onClick={(event) => {
+              savePosition(event.currentTarget);
+              setCreating(true);
+            }}
+          >
             Новая заявка
           </Button>
         )
       }
     >
-      <Box mb={1} width={18} maxWidth="100%">
-        <EntrySelect
-          options={cargoView ? cargoOrderFilters : orderFilters}
-          value={filter}
-          onChange={setFilter}
-          placeholder="Все состояния"
-        />
-      </Box>
+      {availableQueues.length > 1 && (
+        <Box mb={1}>
+          {availableQueues.map((key) => (
+            <Button
+              key={key}
+              icon={
+                key === 'pending' && queues.pending.length > 0
+                  ? 'clock'
+                  : undefined
+              }
+              selected={queue === key}
+              onClick={() => setQueue(key)}
+            >
+              {queueLabels[key]} · {queues[key].length}
+            </Button>
+          ))}
+        </Box>
+      )}
+      {orders.length > 0 && (
+        <Stack mb={1} align="center" wrap="wrap">
+          <Stack.Item grow basis="16rem">
+            <Input
+              fluid
+              aria-label="Поиск заявок"
+              placeholder="Название, номер или отдел"
+              value={search}
+              onChange={setSearch}
+            />
+          </Stack.Item>
+          <Stack.Item width={16} maxWidth="100%">
+            <EntrySelect
+              options={cargoView ? cargoOrderFilters : orderFilters}
+              value={filter}
+              onChange={setFilter}
+              placeholder="Все состояния"
+            />
+          </Stack.Item>
+        </Stack>
+      )}
       {!visible.length ? (
         <Box color="label">
-          {filter
-            ? 'Заявок с этим состоянием нет.'
-            : 'Заявок за смену пока нет.'}
+          {filter || search.trim()
+            ? 'По заданным условиям заявок нет.'
+            : emptyQueues[queue]}
+          {!!(filter || search.trim()) && (
+            <Button
+              ml={1}
+              onClick={() => {
+                setFilter('');
+                setSearch('');
+              }}
+            >
+              Сбросить поиск и статус
+            </Button>
+          )}
         </Box>
       ) : (
-        <Stack vertical>
+        <Box>
           {visible.map((row) => (
-            <Stack.Item key={row.id} className="candystripe" p={0.75}>
-              <Stack align="center" wrap="wrap">
-                <Stack.Item grow basis="20rem" style={{ minWidth: 0 }}>
-                  <Box bold style={{ overflowWrap: 'anywhere' }}>
-                    {row.title}
-                  </Box>
-                  <Box color="label">
-                    №{row.id} · {row.department} · {row.count} ед.
-                  </Box>
-                  {cargoView && <CargoRoute order={row} />}
-                </Stack.Item>
-                <Stack.Item>
-                  <Status value={row.status} states={orderStates} />
-                </Stack.Item>
-                <Stack.Item>
-                  <Button
-                    icon="chevron-right"
-                    iconPosition="right"
-                    onClick={() => setSelected(row.id)}
-                  >
-                    Открыть
-                  </Button>
-                </Stack.Item>
-              </Stack>
-            </Stack.Item>
+            <button
+              type="button"
+              key={row.id}
+              className="CommandTabletOps__orderRow candystripe"
+              aria-label={`Открыть заявку №${row.id} · ${row.title}`}
+              id={`tablet-order-${row.id}`}
+              onClick={(event) => {
+                savePosition(event.currentTarget);
+                setSelected(row.id);
+              }}
+            >
+              <span className="CommandTabletOps__orderInfo">
+                <strong>
+                  {row.title} · {row.count} шт.
+                </strong>
+                <span className="CommandTabletOps__orderMeta">
+                  №{row.id} · {row.department} <Icon name="arrow-right" />{' '}
+                  {row.supplierName || cargo.name}
+                </span>
+                {cargoView && (!row.supplier || row.supplier === cargo.id) && (
+                  <CargoRoute order={row} />
+                )}
+              </span>
+              <span>
+                <Status value={row.status} states={orderStates} />
+                <span className="CommandTabletOps__orderMeta">
+                  {orderActionLabel(row)}
+                </span>
+              </span>
+              <span>
+                Открыть <Icon name="chevron-right" />
+              </span>
+            </button>
           ))}
-        </Stack>
+        </Box>
       )}
     </Section>
   );
@@ -152,36 +264,60 @@ export function Orders(props: {
 function CargoRoute({ order }: { order: Order }) {
   const toBuy = order.count - order.purchased;
   return (
-    <Box mt={0.5} style={{ overflowWrap: 'anywhere' }}>
+    <span className="CommandTabletOps__pickup">
       {order.status === 'approved' && !!order.hub && toBuy > 0 && (
-        <Box>
+        <span>
           Закупить {toBuy} шт. · {order.pack} · {order.hub}
-        </Box>
+        </span>
       )}
       {order.pickups?.map((pickup) => (
-        <Box key={pickup.id}>
+        <span key={pickup.id}>
           Забрать {pickup.remaining} шт. · {pickup.pack} · {pickup.hub}
-        </Box>
+        </span>
       ))}
-      <Box color="label">
+      <span className="CommandTabletOps__orderMeta">
         Выдача · {order.destination}
         {order.recipientName && ` · ${order.recipientName}`}
-      </Box>
-    </Box>
+      </span>
+    </span>
   );
 }
 
-function OrderForm(props: { sources: Entry[]; close: () => void }) {
+function OrderForm(props: {
+  sources: OrderSource[];
+  close: () => void;
+  openOrder: (id: string) => void;
+}) {
   const { act, data } = useBackend<CommandData>();
-  const { crew = [], pda } = data;
-  const { sources } = props;
+  const { crew = [], pda, orderReply } = data;
+  const { sources, close, openOrder } = props;
   const [department, setDepartment] = useState(sources[0]?.id ?? '');
+  const [supplier, setSupplier] = useState(cargo.id);
   const [title, setTitle] = useState('');
   const [count, setCount] = useState('1');
   const [destination, setDestination] = useState('');
   const [reason, setReason] = useState('');
   const [recipient, setRecipient] = useState('');
+  const [requestId, setRequestId] = useState('');
   const quantity = wholeNumber(count, 100);
+  const source = sources.find((entry) => entry.id === department);
+  const suppliers = (data.suppliers ?? [cargo]).filter(
+    (entry) => entry.id === cargo.id || entry.id !== source?.supplierRole,
+  );
+  const recipients = crew.filter((entry) => entry.canTask).map(crewOption);
+  const waiting = !!requestId && requestId !== orderReply?.requestId;
+  const cargoOrder = supplier === cargo.id;
+
+  useEffect(() => {
+    if (
+      requestId &&
+      requestId === orderReply?.requestId &&
+      orderReply.orderId
+    ) {
+      openOrder(orderReply.orderId);
+      close();
+    }
+  }, [requestId, orderReply, openOrder, close]);
 
   return (
     <Section
@@ -193,13 +329,44 @@ function OrderForm(props: { sources: Entry[]; close: () => void }) {
       }
     >
       <LabeledList>
-        <LabeledList.Item label="Счёт отдела">
+        <LabeledList.Item label="Заказчик">
+          {sources.length === 1 ? (
+            cargoOrder ? (
+              source?.name
+            ) : (
+              (data.suppliers?.find(
+                (entry) => entry.id === source?.supplierRole,
+              )?.name ?? source?.name)
+            )
+          ) : (
+            <EntrySelect
+              options={sources}
+              value={department}
+              onChange={(id) => {
+                setDepartment(id);
+                if (
+                  sources.find((entry) => entry.id === id)?.supplierRole ===
+                  supplier
+                ) {
+                  setSupplier(cargo.id);
+                }
+              }}
+              placeholder="Выберите отдел заказчика"
+            />
+          )}
+        </LabeledList.Item>
+        <LabeledList.Item label="Исполнитель">
           <EntrySelect
-            options={sources}
-            value={department}
-            onChange={setDepartment}
-            placeholder="Выберите счёт отдела"
+            options={suppliers}
+            value={supplier}
+            onChange={setSupplier}
+            placeholder="Выберите отдел-исполнитель"
           />
+          <Box color="label" mt={0.5} mb={0.5}>
+            {cargoOrder
+              ? 'Снабжение подберёт товар в торговом узле и предложит цену.'
+              : 'Отдел изготовит или выдаст товар из своих запасов. Оплата не требуется.'}
+          </Box>
         </LabeledList.Item>
         <LabeledList.Item label="Товар">
           <Input
@@ -208,7 +375,7 @@ function OrderForm(props: { sources: Entry[]; close: () => void }) {
             maxLength={120}
             value={title}
             onChange={setTitle}
-            placeholder="Что нужно закупить"
+            placeholder="Название товара"
           />
         </LabeledList.Item>
         <LabeledList.Item label="Количество">
@@ -225,7 +392,7 @@ function OrderForm(props: { sources: Entry[]; close: () => void }) {
             maxLength={120}
             value={destination}
             onChange={setDestination}
-            placeholder="Куда доставить груз"
+            placeholder="Где получить заказ"
           />
         </LabeledList.Item>
         <LabeledList.Item label="Основание">
@@ -234,16 +401,13 @@ function OrderForm(props: { sources: Entry[]; close: () => void }) {
             maxLength={400}
             value={reason}
             onChange={setReason}
-            placeholder="Для какой работы нужен груз"
+            placeholder="Для какой работы нужен товар (необязательно)"
           />
         </LabeledList.Item>
-        {!pda && crew.length > 0 && (
+        {!pda && recipients.length > 0 && (
           <LabeledList.Item label="Получатель">
             <EntrySelect
-              options={[
-                { id: '', name: 'Без назначения' },
-                ...crew.map(crewOption),
-              ]}
+              options={[{ id: '', name: 'Без назначения' }, ...recipients]}
               value={recipient}
               onChange={setRecipient}
               placeholder="Без назначения"
@@ -254,26 +418,36 @@ function OrderForm(props: { sources: Entry[]; close: () => void }) {
       </LabeledList>
       <Box mt={1}>
         <Button
+          className="CommandTablet__primary"
           icon="paper-plane"
           disabled={
             !title.trim() ||
             !quantity ||
             !destination.trim() ||
-            !sources.some((source) => source.id === department)
+            !source ||
+            !suppliers.some((entry) => entry.id === supplier) ||
+            waiting
           }
           onClick={() => {
+            const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            setRequestId(id);
             act('create_order', {
+              requestId: id,
               title: title.trim(),
               count: quantity,
               destination: destination.trim(),
               reason: reason.trim(),
               department,
+              supplier,
               recipient: recipient || undefined,
             });
-            props.close();
           }}
         >
-          {pda ? 'Отправить главе отдела' : 'Отправить в снабжение'}
+          {waiting
+            ? 'Отправляем…'
+            : pda
+              ? 'На согласование главе'
+              : 'Отправить заявку'}
         </Button>
       </Box>
     </Section>
@@ -289,7 +463,7 @@ function OrderDetail(props: {
   const { act, data } = useBackend<CommandData>();
   const [proposing, setProposing] = useState(false);
   const [comment, setComment] = useState('');
-  const [count, setCount] = useState('1');
+  const [enteredCount, setCount] = useState<string>();
   const [pickupId, setPickupId] = useState('');
   const pickups = order.pickups ?? [];
   const pickup =
@@ -298,15 +472,24 @@ function OrderDetail(props: {
       : pickups.find((entry) => entry.id === pickupId);
   const editable = !data.adjunct;
   const offer = editable && order.canPropose;
+  const savePosition = useReturnScroll(
+    offer && proposing ? 'proposal' : undefined,
+  );
   const reviewable = editable && order.canReview;
   const approvable = editable && order.canApprove;
   const cancelable = editable && order.canCancel;
   const dispatchable = editable && order.canDispatch;
   const receivable = editable && order.canReceive;
+  const canAccept = editable && order.canAccept;
+  const canDecline = editable && order.canDecline;
+  const canFulfill = editable && order.canFulfill;
+  const cargoOrder = !order.supplier || order.supplier === cargo.id;
   const deliverable = pickups.length
     ? (pickup?.remaining ?? 0)
     : order.purchased - order.delivered;
   const acceptable = order.delivered - order.received;
+  const count =
+    enteredCount ?? (cargoOrder ? '1' : String(Math.max(1, acceptable)));
   const quantity = wholeNumber(count);
   const available = data.budgets?.find(
     (budget) => budget.id === order.departmentId,
@@ -314,11 +497,15 @@ function OrderDetail(props: {
   const insufficient =
     available != null && order.total != null && order.total > available;
 
+  if (offer && proposing) {
+    return <ProposalForm order={order} close={() => setProposing(false)} />;
+  }
+
   return (
     <Stack vertical>
       <Stack.Item>
         <Section
-          title={order.title}
+          title={`Заявка №${order.id}`}
           buttons={
             <>
               {!!openHistory && (
@@ -326,22 +513,42 @@ function OrderDetail(props: {
                   icon="clock-rotate-left"
                   onClick={() => openHistory(order.id)}
                 >
-                  Журнал заявки
+                  Журнал
                 </Button>
               )}
               <Button icon="arrow-left" onClick={close}>
-                {data.pda ? 'К грузам' : 'К заявкам'}
+                К заявкам
               </Button>
             </>
           }
         >
-          <LabeledList>
-            <LabeledList.Item label="Состояние">
+          <Stack align="baseline" wrap="wrap" mb={1}>
+            <Stack.Item grow basis="16rem">
+              <Box bold fontSize="1.35rem" style={{ overflowWrap: 'anywhere' }}>
+                {order.title} · {order.count} шт.
+              </Box>
+            </Stack.Item>
+            <Stack.Item>
               <Status value={order.status} states={orderStates} />
-            </LabeledList.Item>
-            <LabeledList.Item label="Отдел">
+            </Stack.Item>
+          </Stack>
+          <Box className="CommandTabletOps__route" mb={1}>
+            <Box>
+              <Box color="label">Заказчик</Box>
               {order.department}
-            </LabeledList.Item>
+            </Box>
+            <Icon name="arrow-right" color="label" />
+            <Box>
+              <Box color="label">Исполнитель</Box>
+              {order.supplierName || cargo.name}
+            </Box>
+          </Box>
+          <LabeledList>
+            {!!order.rejectionComment && (
+              <LabeledList.Item label="Причина отказа">
+                {order.rejectionComment}
+              </LabeledList.Item>
+            )}
             {!!order.requesterName && (
               <LabeledList.Item label="Заявитель">
                 {order.requesterName}
@@ -363,20 +570,16 @@ function OrderDetail(props: {
           </LabeledList>
           <Divider />
           <Stack justify="space-between" wrap="wrap">
+            {cargoOrder && (
+              <Stack.Item>
+                Куплено{' '}
+                <Box inline bold>
+                  {order.purchased}
+                </Box>
+              </Stack.Item>
+            )}
             <Stack.Item>
-              Заказано{' '}
-              <Box inline bold>
-                {order.count}
-              </Box>
-            </Stack.Item>
-            <Stack.Item>
-              Куплено{' '}
-              <Box inline bold>
-                {order.purchased}
-              </Box>
-            </Stack.Item>
-            <Stack.Item>
-              Доставлено{' '}
+              {cargoOrder ? 'Доставлено' : 'Подготовлено'}{' '}
               <Box inline bold>
                 {order.delivered}
               </Box>
@@ -445,17 +648,63 @@ function OrderDetail(props: {
         approvable ||
         cancelable ||
         dispatchable ||
-        receivable
+        receivable ||
+        canAccept ||
+        canDecline ||
+        canFulfill
       ) && (
         <Stack.Item>
-          <Section title="Действия по заявке">
-            {offer && !proposing && (
-              <Button icon="file-invoice" onClick={() => setProposing(true)}>
+          <Section
+            title={
+              canAccept || canDecline
+                ? 'Ответ исполнителя'
+                : canFulfill
+                  ? 'Подготовка к выдаче'
+                  : receivable || dispatchable
+                    ? 'Передача груза'
+                    : reviewable || approvable || offer
+                      ? 'Согласование'
+                      : 'Отмена заявки'
+            }
+          >
+            {!!canAccept && (
+              <Button
+                className="CommandTablet__primary"
+                icon="check"
+                onClick={() => act('accept_order', { id: order.id })}
+              >
+                Принять в работу
+              </Button>
+            )}
+            {!!canFulfill && (
+              <Button
+                className="CommandTablet__primary"
+                icon="box-open"
+                onClick={() => act('fulfill_order', { id: order.id })}
+              >
+                Готово к выдаче · {order.count} шт.
+              </Button>
+            )}
+            {!!offer && (
+              <Button
+                className={
+                  order.status === 'submitted'
+                    ? 'CommandTablet__primary'
+                    : undefined
+                }
+                icon="file-invoice"
+                id="tablet-prepare-proposal"
+                onClick={(event) => {
+                  savePosition(event.currentTarget);
+                  setProposing(true);
+                }}
+              >
                 Подготовить предложение
               </Button>
             )}
             {!!approvable && (
               <Button.Confirm
+                className="CommandTablet__primary"
                 icon="check"
                 disabled={insufficient}
                 confirmContent="Утвердить и зарезервировать"
@@ -471,12 +720,13 @@ function OrderDetail(props: {
             )}
             {!!reviewable && (
               <Button
+                className="CommandTablet__primary"
                 icon="check"
                 onClick={() =>
                   act('review_order', { id: order.id, approve: true })
                 }
               >
-                Согласовать и отправить в карго
+                Согласовать и отправить исполнителю
               </Button>
             )}
             {!!dispatchable && pickups.length > 1 && (
@@ -487,17 +737,20 @@ function OrderDetail(props: {
                 }))}
                 value={pickupId}
                 onChange={setPickupId}
-                placeholder="Выберите доставленную партию"
+                placeholder="Выберите партию для доставки"
               />
             )}
             {!!(dispatchable || receivable) && (
               <Box mt={1}>
                 <Box inline mr={1} color="label">
-                  Количество к передаче
+                  Количество, шт.
                 </Box>
                 <Input width={6} value={count} onChange={setCount} />
                 {!!dispatchable && (
                   <Button
+                    className={
+                      receivable ? undefined : 'CommandTablet__primary'
+                    }
                     icon="truck"
                     ml={1}
                     disabled={!quantity || quantity > deliverable}
@@ -515,11 +768,16 @@ function OrderDetail(props: {
                 )}
                 {!!receivable && (
                   <Button
+                    className="CommandTablet__primary"
                     icon="box-open"
                     ml={1}
                     disabled={!quantity || quantity > acceptable}
                     onClick={() =>
-                      act('receive_order', { id: order.id, count: quantity })
+                      act('receive_order', {
+                        id: order.id,
+                        count: quantity,
+                        expectedReceived: order.received,
+                      })
                     }
                   >
                     Подтвердить получение
@@ -527,7 +785,7 @@ function OrderDetail(props: {
                 )}
               </Box>
             )}
-            {!!(cancelable || approvable || reviewable) && (
+            {!!(cancelable || approvable || reviewable || canDecline) && (
               <Box mt={1}>
                 <Input
                   width={20}
@@ -536,12 +794,12 @@ function OrderDetail(props: {
                   value={comment}
                   onChange={setComment}
                   placeholder={
-                    reviewable
+                    reviewable || canDecline
                       ? 'Причина отказа'
                       : 'Причина пересмотра или отмены'
                   }
                 />
-                {!!reviewable && (
+                {!!(reviewable || canDecline) && (
                   <Button.Confirm
                     icon="xmark"
                     ml={1}
@@ -549,11 +807,16 @@ function OrderDetail(props: {
                     disabled={!comment.trim()}
                     confirmContent="Подтвердить отказ"
                     onClick={() =>
-                      act('review_order', {
-                        id: order.id,
-                        approve: false,
-                        comment: comment.trim(),
-                      })
+                      canDecline
+                        ? act('decline_order', {
+                            id: order.id,
+                            comment: comment.trim(),
+                          })
+                        : act('review_order', {
+                            id: order.id,
+                            approve: false,
+                            comment: comment.trim(),
+                          })
                     }
                   >
                     Отклонить заявку
@@ -580,7 +843,7 @@ function OrderDetail(props: {
                     ml={1}
                     color="bad"
                     disabled={!comment.trim()}
-                    confirmContent="Подтвердить отмену остатка"
+                    confirmContent="Подтвердить отмену"
                     onClick={() =>
                       act('cancel_order', {
                         id: order.id,
@@ -588,17 +851,12 @@ function OrderDetail(props: {
                       })
                     }
                   >
-                    Отменить остаток
+                    {cargoOrder ? 'Отменить остаток' : 'Отменить заявку'}
                   </Button.Confirm>
                 )}
               </Box>
             )}
           </Section>
-        </Stack.Item>
-      )}
-      {!!offer && proposing && (
-        <Stack.Item>
-          <ProposalForm order={order} close={() => setProposing(false)} />
         </Stack.Item>
       )}
     </Stack>
@@ -625,9 +883,16 @@ function ProposalForm(props: { order: Order; close: () => void }) {
 
   return (
     <Section
-      title="Новое предложение"
-      buttons={<Button onClick={close}>Свернуть</Button>}
+      title={`Предложение по заявке №${order.id}`}
+      buttons={
+        <Button icon="arrow-left" onClick={close}>
+          К заявке
+        </Button>
+      }
     >
+      <Box bold mb={1}>
+        {order.title} · {order.count - order.purchased} шт. к закупке
+      </Box>
       <LabeledList>
         <LabeledList.Item label="Торговый узел">
           <EntrySelect
@@ -677,6 +942,7 @@ function ProposalForm(props: { order: Order; close: () => void }) {
       </LabeledList>
       <Box mt={1}>
         <Button
+          className="CommandTablet__primary"
           icon="paper-plane"
           disabled={!valid}
           onClick={() => {

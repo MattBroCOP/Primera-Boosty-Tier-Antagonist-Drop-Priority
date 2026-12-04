@@ -1,5 +1,6 @@
 import { loadStyleSheet } from 'common/assets';
 import { EventBus } from 'tgui-core/eventbus';
+import { setWindowPosition, storeWindowGeometry } from '../drag';
 import { handleLoadAssets } from './handlers/assets';
 import {
   acknowledgePayloadChunk,
@@ -19,6 +20,10 @@ const listeners = {
   'asset/stylesheet': loadStyleSheet,
   // Standard window events
   ping,
+  resetposition: () => {
+    setWindowPosition([0, 0]);
+    storeWindowGeometry();
+  },
   suspend,
   update,
   // Chunking

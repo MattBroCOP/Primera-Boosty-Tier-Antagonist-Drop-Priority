@@ -1,0 +1,101 @@
+.CommandTablet {
+  .CommandTabletOps__balances {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.75rem 2rem;
+    font-variant-numeric: tabular-nums;
+
+    > :first-child {
+      margin-inline-end: auto;
+    }
+  }
+
+  .CommandTabletOps__decision.Button {
+    margin: 0;
+    padding: 0.65rem 0.5rem;
+    border-bottom: 1px solid var(--tablet-line);
+    border-radius: 0;
+    white-space: normal;
+
+    .Button__content {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.3rem 1rem;
+      overflow-wrap: anywhere;
+    }
+
+    .Button__content > :first-child {
+      font-weight: bold;
+    }
+
+    .Button__content > :last-child {
+      color: var(--tablet-muted);
+      font-weight: normal;
+    }
+  }
+
+  .CommandTabletOps__orderRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto;
+    gap: 0.35rem 1rem;
+    align-items: center;
+    width: 100%;
+    padding: 0.7rem 0.6rem;
+    border: 0;
+    border-bottom: 1px solid var(--tablet-line);
+    color: var(--color-text);
+    background-color: transparent;
+    cursor: var(--cursor-pointer);
+    font: inherit;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    &:hover,
+    &:focus-visible {
+      background-color: var(--tablet-raised);
+    }
+
+    &:focus-visible {
+      outline: 0.15rem solid var(--tablet-accent);
+      outline-offset: -0.15rem;
+    }
+  }
+
+  .CommandTabletOps__orderMeta {
+    display: block;
+    color: var(--tablet-muted);
+  }
+
+  .CommandTabletOps__pickup {
+    display: block;
+    margin-top: 0.35rem;
+
+    > span {
+      display: block;
+    }
+  }
+
+  .CommandTabletOps__route {
+    display: grid;
+    grid-template-columns: minmax(0, auto) auto minmax(0, 1fr);
+    gap: 1rem;
+    align-items: center;
+    padding: 0.65rem 0.8rem;
+    background: var(--tablet-raised);
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 46rem) {
+    .CommandTabletOps__orderRow {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .CommandTabletOps__orderInfo {
+      grid-column: 1 / -1;
+    }
+  }
+}

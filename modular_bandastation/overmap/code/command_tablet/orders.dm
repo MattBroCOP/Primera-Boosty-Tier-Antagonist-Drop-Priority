@@ -1,4 +1,4 @@
-/// An approved order authorizes one pack at a particular hub up to the agreed unit ceiling.
+/// A request fulfilled by a station department or purchased through a trade hub by Cargo.
 /datum/command_tablet_order
 	var/id
 	var/title
@@ -7,6 +7,8 @@
 	var/delivered = 0
 	var/received = 0
 	var/department_id
+	/// Tablet role responsible for supplying the goods. Cargo uses trade hub quotes.
+	var/supplier_role = ACCOUNT_CAR
 	var/destination
 	var/requester_ref
 	var/requester_name
@@ -58,38 +60,72 @@
 		"account" = department_id,
 	))
 
-/datum/command_tablet_service/proc/create_order(datum/record/crew/member, role, list/params)
+/datum/command_tablet_service
+	/// Departments with a leadership role that can receive an order.
+	var/static/list/order_suppliers = list(
+		ACCOUNT_CAR = "Снабжение",
+		ACCOUNT_SCI = "Научный отдел",
+		ACCOUNT_ENG = "Инженерный отдел",
+		ACCOUNT_MED = "Медицинский отдел",
+		ACCOUNT_SEC = "Служба безопасности",
+		ACCOUNT_SRV = "Сервисный отдел",
+		ACCOUNT_EXP = "Экспедиционный отдел",
+		COMMAND_TABLET_CAPTAIN = "Командование",
+	)
+
+/// Validate the source and supplier before publishing a request or returning its ID to the submitting UI.
+/datum/command_tablet_service/proc/create_order(datum/record/crew/member, role, list/params, list/reply)
 	var/employee_request = !role
 	var/department = params["department"] || (role == COMMAND_TABLET_CAPTAIN ? ACCOUNT_COM : role)
+	var/supplier = isnull(params["supplier"]) ? ACCOUNT_CAR : params["supplier"]
 	var/title = command_tablet_text(params["title"], 120)
 	var/count = command_tablet_number(params["count"])
 	var/destination = command_tablet_text(params["destination"], 120)
-	if(!istext(department) || (employee_request ? !can_request_order(member, department) : !can_spend(role, department)))
+	if(!istext(department) || !(department in SSeconomy.department_accounts) || (employee_request ? !can_request_order(member, department) : !can_spend(role, department)))
 		return employee_request ? "Выберите бюджет своего отдела." : "Выберите управляемый бюджет."
+	if(!istext(supplier) || !(supplier in order_suppliers) || (supplier != ACCOUNT_CAR && supplier == department_role(department)))
+		return "Выберите другой отдел для исполнения заявки."
 	if(!count || count > 100 || !length(title) || !length(destination))
 		return "Укажите товар, место выдачи и количество от 1 до 100."
+	var/datum/record/crew/recipient = employee_request ? member : crew_member(params["recipient"])
+	if(!employee_request && !isnull(params["recipient"]) && (!recipient || !allows_employee(role, recipient)))
+		return "Выбранный получатель недоступен вашему отделу."
 	var/datum/command_tablet_order/order = new
 	order.id = new_id()
 	order.title = title
 	order.department_id = department
+	order.supplier_role = supplier
 	order.count = count
 	order.destination = destination
-	var/datum/record/crew/recipient = employee_request ? member : crew_member(params["recipient"])
-	if(recipient && (employee_request || allows_employee(role, recipient)))
+	if(recipient)
 		order.recipient_ref = REF(recipient)
 		order.recipient_name = recipient.name
+	order.requester_ref = REF(member)
+	order.requester_name = member.name
 	order.reason = command_tablet_text(params["reason"], 400)
 	orders[order.id] = order
+	if(reply)
+		reply["orderId"] = order.id
 	if(employee_request)
-		order.requester_ref = REF(member)
-		order.requester_name = member.name
 		order.status = "department_review"
 		order.append_event("Запрошено согласование отдела", member.name, order.reason)
 		notify_role(department_role(department), "Заявка на согласование от [member.name]: [title], [count] шт.", tablet_alert = TRUE, exclude = member)
 		return null
 	order.append_event("Заявка отправлена", member.name, order.reason)
-	notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [title], [count] шт.", tablet_alert = TRUE)
+	submit_order(order)
 	return null
+
+/// Deliver an authorized order to the current holder of its supplier role.
+/datum/command_tablet_service/proc/submit_order(datum/command_tablet_order/order)
+	order.status = order.supplier_role == ACCOUNT_CAR ? "submitted" : "awaiting_supplier"
+	notify_role(order.supplier_role, "Новая заявка №[order.id]: [order.title], [order.count] шт. · [order.destination].", tablet_alert = TRUE)
+
+/// Notify both the current head of the requesting department and the individual concerned, once each.
+/datum/command_tablet_service/proc/notify_order_source(datum/command_tablet_order/order, member_id, message, tablet_alert)
+	var/datum/record/crew/member = crew_member(member_id)
+	notify_role(department_role(order.department_id), message, tablet_alert, exclude = member)
+	if(member)
+		notify_member(member, message, tablet_alert)
 
 /datum/command_tablet_service/proc/can_request_order(datum/record/crew/member, department_id)
 	if(!istext(department_id) || !(department_id in SSeconomy.department_accounts))
@@ -103,6 +139,16 @@
 /datum/command_tablet_order/proc/can_review(datum/record/crew/member, manages_budget)
 	return status == "department_review" && manages_budget && requester_ref != REF(member)
 
+/// Cargo can revise a quote for the remaining unpurchased packages.
+/datum/command_tablet_order/proc/can_quote()
+	return supplier_role == ACCOUNT_CAR && purchased < count && (status in list("submitted", "proposed", "approved"))
+
+/// A requesting department can withdraw an internal order until its supplier marks it ready.
+/datum/command_tablet_order/proc/can_cancel(role, manages_budget)
+	if(supplier_role == ACCOUNT_CAR)
+		return (manages_budget || role == ACCOUNT_CAR) && can_quote()
+	return manages_budget && (status in list("awaiting_supplier", "in_progress"))
+
 /datum/command_tablet_service/proc/act_order(action, datum/record/crew/member, role, list/params, mob/user)
 	var/order_id = params["id"]
 	if(!istext(order_id))
@@ -111,8 +157,10 @@
 	if(!order)
 		return "Заявка недоступна."
 	var/manages_budget = can_spend(role, order.department_id)
-	var/approves_price = role && role == order_approval_role(order.department_id)
-	var/is_cargo = role == ACCOUNT_CAR
+	var/cargo_order = order.supplier_role == ACCOUNT_CAR
+	var/approves_price = cargo_order && role && role == order_approval_role(order.department_id)
+	var/is_cargo = cargo_order && role == ACCOUNT_CAR
+	var/is_supplier = role == order.supplier_role
 	var/comment = command_tablet_text(params["comment"], 400)
 	var/datum/bank_account/department/account = SSeconomy.get_dep_account(order.department_id)
 	switch(action)
@@ -122,16 +170,34 @@
 				return "Рассмотрение заявки недоступно."
 			if(!approve && !length(comment))
 				return "Укажите причину отказа."
-			order.status = approve ? "submitted" : "rejected"
 			var/event = approve ? "Глава согласовал заявку" : "Глава отклонил заявку"
 			order.append_event(event, member.name, comment)
+			if(approve)
+				submit_order(order)
+			else
+				order.status = "rejected"
 			var/datum/record/crew/requester = crew_member(order.requester_ref)
 			if(requester)
-				notify_member(requester, approve ? "Заявка №[order.id] передана в снабжение." : "Заявка №[order.id] отклонена. [comment]")
-			if(approve)
-				notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [order.title], [order.count] шт.", tablet_alert = TRUE)
+				notify_member(requester, approve ? "Заявка №[order.id] направлена в отдел «[order_suppliers[order.supplier_role]]»." : "Заявка №[order.id] отклонена. [comment]")
+		if("accept_order", "decline_order")
+			if(!is_supplier || order.status != "awaiting_supplier")
+				return "Эту заявку может рассмотреть только руководитель отдела-исполнителя."
+			var/accepted = action == "accept_order"
+			if(!accepted && !length(comment))
+				return "Укажите причину отказа."
+			order.status = accepted ? "in_progress" : "supplier_declined"
+			var/event = accepted ? "Заявка принята в работу" : "Отдел отказал в поставке"
+			order.append_event(event, member.name, comment)
+			notify_order_source(order, order.requester_ref, "Заявка №[order.id] · [event]. [comment]", TRUE)
+		if("fulfill_order")
+			if(!is_supplier || order.status != "in_progress")
+				return "Этот заказ недоступен для выдачи."
+			order.delivered = order.count
+			order.status = "ready"
+			order.append_event("Заказ готов к выдаче", member.name, "[order.count] шт. · [order.destination]")
+			notify_order_source(order, order.recipient_ref, "Заказ №[order.id] готов к выдаче: [order.title], [order.count] шт. · [order.destination].", TRUE)
 		if("propose_order")
-			if(!is_cargo || !(order.status in list("submitted", "proposed", "approved")) || order.purchased >= order.count)
+			if(!is_cargo || !order.can_quote())
 				return "Согласование недоступно."
 			return propose_order(order, member, params, user)
 		if("approve_order")
@@ -145,11 +211,15 @@
 			order.append_event("Лимит согласован", member.name, "[amount] кр. [comment]")
 			notify_role(ACCOUNT_CAR, "Заявка №[order.id] согласована. Лимит [amount] кр.", tablet_alert = TRUE)
 		if("cancel_order")
-			if((!manages_budget && !is_cargo) || !(order.status in list("submitted", "proposed", "approved")) || order.purchased >= order.count)
+			if(!order.can_cancel(role, manages_budget))
 				return "Отмена недоступна."
-			order.release_reservation()
 			order.status = "canceled"
-			order.append_event("Остаток отменён", member.name, comment)
+			if(cargo_order)
+				order.release_reservation()
+				order.append_event("Остаток отменён", member.name, comment)
+			else
+				order.append_event("Заказ отменён", member.name, comment)
+				notify_role(order.supplier_role, "Заказ №[order.id] отменён заказчиком. [comment]", tablet_alert = TRUE)
 		if("return_order")
 			if(!approves_price || order.status != "proposed")
 				return "Предложение недоступно для пересмотра."
@@ -176,23 +246,26 @@
 			if(order.delivered == order.count)
 				order.status = "ready"
 			order.append_event("Доставлен груз", member.name, "[count] шт.[source] · [order.destination]")
-			var/datum/record/crew/recipient = crew_member(order.recipient_ref)
-			notify_role(department_role(order.department_id), "Груз заявки №[order.id] готов к выдаче: [count] шт. · [order.destination].", tablet_alert = needs_receipt, exclude = recipient)
-			if(recipient)
-				notify_member(recipient, "Заберите груз заявки №[order.id]: [count] шт. · [order.destination].", tablet_alert = needs_receipt)
+			notify_order_source(order, order.recipient_ref, "Груз заявки №[order.id] готов к выдаче: [count] шт. · [order.destination].", needs_receipt)
 		if("receive_order")
 			var/count = command_tablet_number(params["count"])
 			if(role == COMMAND_TABLET_ADJUTANT || (!manages_budget && REF(member) != order.recipient_ref) || !count || count > order.delivered - order.received)
 				return "Укажите количество доставленного груза."
+			if(!isnum(params["expectedReceived"]) || params["expectedReceived"] != order.received)
+				return "Часть груза уже получена. Проверьте остаток."
 			order.received += count
 			if(order.received == order.count)
 				order.status = "received"
+				if(order.supplier_role != ACCOUNT_CAR)
+					notify_role(order.supplier_role, "Заказ №[order.id] получен: [order.title].", tablet_alert = TRUE)
 			order.append_event("Груз получен", member.name, "[count] шт. [comment]")
 		else
 			return "Неизвестное действие."
 	return null
 
 /datum/command_tablet_service/proc/propose_order(datum/command_tablet_order/order, datum/record/crew/member, list/params, mob/user)
+	if(order.supplier_role != ACCOUNT_CAR)
+		return "Для внутреннего заказа предложение цены недоступно."
 	var/hub_id = params["hub"]
 	var/pack_id = params["pack"]
 	var/unit_price = command_tablet_number(params["unitPrice"])

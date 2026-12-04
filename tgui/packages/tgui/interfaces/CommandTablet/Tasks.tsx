@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
+  Icon,
   Input,
   LabeledList,
   Section,
@@ -18,6 +19,7 @@ import {
   wholeNumber,
 } from './data';
 import { crewOption, EntrySelect, Status } from './Fields';
+import { useReturnScroll } from './useReturnScroll';
 
 const taskFilters = [
   { id: '', name: 'Все состояния' },
@@ -34,21 +36,34 @@ export function Tasks(props: {
   const { data } = useBackend<CommandData>();
   const { tasks = [] } = data;
   const [filter, setFilter] = useState(decisionOnly ? 'decision' : '');
+  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(reference ?? '');
   const [creating, setCreating] = useState(false);
   const canCreate = !employee && !!data.canWrite && !data.adjunct;
-  const visible = useMemo(
-    () =>
-      tasks.filter(
-        (task) =>
-          !filter ||
-          (filter === 'decision'
-            ? task.status === 'review' && task.canClose
-            : task.status === filter),
-      ),
-    [tasks, filter],
-  );
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return tasks
+      .filter((task) => {
+        if (
+          filter === 'decision' &&
+          !(task.status === 'review' && task.canClose)
+        )
+          return false;
+        if (filter && filter !== 'decision' && task.status !== filter)
+          return false;
+        return (
+          !term ||
+          [task.title, task.author, task.target, `№${task.id}`].some((value) =>
+            value.toLowerCase().includes(term),
+          )
+        );
+      })
+      .reverse();
+  }, [tasks, filter, query]);
   const task = tasks.find((task) => task.id === selected);
+  const savePosition = useReturnScroll(
+    creating && canCreate ? 'create' : task?.id,
+  );
 
   if (creating && canCreate) {
     return <TaskForm close={() => setCreating(false)} />;
@@ -64,55 +79,97 @@ export function Tasks(props: {
       title={employee ? 'Мои поручения' : 'Поручения отдела'}
       buttons={
         canCreate && (
-          <Button icon="plus" onClick={() => setCreating(true)}>
+          <Button
+            className="CommandTablet__primary"
+            icon="plus"
+            id="tablet-create-task"
+            onClick={(event) => {
+              savePosition(event.currentTarget);
+              setCreating(true);
+            }}
+          >
             Новое поручение
           </Button>
         )
       }
     >
-      <Box mb={1} width={18} maxWidth="100%">
-        <EntrySelect
-          options={taskFilters}
-          value={filter}
-          onChange={setFilter}
-          placeholder="Все состояния"
-        />
-      </Box>
+      {tasks.length > 0 && (
+        <div className="CommandTabletRecords__tools">
+          <Input
+            fluid
+            value={query}
+            onChange={setQuery}
+            aria-label="Поиск поручений"
+            placeholder="Название, исполнитель, автор или номер"
+          />
+          <EntrySelect
+            options={
+              employee
+                ? taskFilters.filter((entry) => entry.id !== 'decision')
+                : taskFilters
+            }
+            value={filter}
+            onChange={setFilter}
+            placeholder="Все состояния"
+          />
+        </div>
+      )}
       {!visible.length ? (
         <Box color="label">
-          {filter
-            ? 'Поручений с этим состоянием нет.'
+          {filter || query
+            ? 'Подходящих поручений нет.'
             : 'Поручений за смену пока нет.'}
+          {!!(filter || query) && (
+            <Button
+              ml={1}
+              onClick={() => {
+                setFilter('');
+                setQuery('');
+              }}
+            >
+              Сбросить фильтры
+            </Button>
+          )}
         </Box>
       ) : (
         <Stack vertical>
           {visible.map((row) => (
-            <Stack.Item key={row.id} className="candystripe" p={0.75}>
-              <Stack align="center" wrap="wrap">
-                <Stack.Item grow basis="17rem" style={{ minWidth: 0 }}>
-                  <Box bold style={{ overflowWrap: 'anywhere' }}>
-                    {row.title}
-                  </Box>
-                  <Box color="label" style={{ overflowWrap: 'anywhere' }}>
-                    {employee ? `От ${row.author}` : row.target}
+            <Stack.Item key={row.id}>
+              <button
+                type="button"
+                className="CommandTabletRecords__task"
+                id={`tablet-task-${row.id}`}
+                onClick={(event) => {
+                  savePosition(event.currentTarget);
+                  setSelected(row.id);
+                }}
+              >
+                <span>
+                  <strong>{row.title}</strong>
+                  <span className="CommandTabletRecords__meta">
+                    №{row.id} · {employee ? `От ${row.author}` : row.target}
                     {employee &&
                       (row.assignees?.length ?? 0) > 1 &&
-                      ` · Исполнители — ${row.target}`}
-                  </Box>
-                </Stack.Item>
-                <Stack.Item>
+                      ` · ${row.target}`}
+                  </span>
+                </span>
+                <span className="CommandTabletRecords__state">
                   <Status value={row.status} states={taskStates} />
-                </Stack.Item>
-                <Stack.Item>
-                  <Button
-                    icon="chevron-right"
-                    iconPosition="right"
-                    onClick={() => setSelected(row.id)}
-                  >
-                    Открыть
-                  </Button>
-                </Stack.Item>
-              </Stack>
+                  <Icon
+                    ml={0.5}
+                    color="label"
+                    name="chevron-right"
+                    size={0.8}
+                  />
+                  {(row.priority === 'urgent' || row.deadline) && (
+                    <span className="CommandTabletRecords__meta">
+                      {[row.priority === 'urgent' && 'Срочное', row.deadline]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  )}
+                </span>
+              </button>
             </Stack.Item>
           ))}
         </Stack>
@@ -202,6 +259,7 @@ function TaskForm(props: { close: () => void }) {
   const [description, setDescription] = useState('');
   const [assignees, setAssignees] = useState<Entry[]>([]);
   const [role, setRole] = useState('');
+  const [assignRole, setAssignRole] = useState(false);
   const [priority, setPriority] = useState('');
   const [deadline, setDeadline] = useState('');
   const crew = (data.crew ?? []).filter(
@@ -245,32 +303,38 @@ function TaskForm(props: { close: () => void }) {
             maxLength={1000}
             value={description}
             onChange={setDescription}
-            placeholder="Что нужно сделать"
+            placeholder="Подробности, если нужны"
           />
         </LabeledList.Item>
-        <LabeledList.Item label="Исполнители">
-          <AssigneePicker
-            crew={crew}
-            selected={assignees}
-            onChange={(selected) => {
-              setAssignees(selected);
-              setRole('');
-            }}
-          />
-        </LabeledList.Item>
-        {!!data.canAdmin && roles.length > 0 && (
-          <LabeledList.Item label="Или роль главы">
+        <LabeledList.Item label="Кому">
+          {!!data.canAdmin && roles.length > 0 && (
+            <Box mb={0.75}>
+              <Button
+                selected={!assignRole}
+                onClick={() => setAssignRole(false)}
+              >
+                Сотрудникам
+              </Button>
+              <Button selected={assignRole} onClick={() => setAssignRole(true)}>
+                По должности
+              </Button>
+            </Box>
+          )}
+          {assignRole ? (
             <EntrySelect
               options={roles}
               value={role}
-              placeholder="Выберите командную роль"
-              onChange={(value) => {
-                setRole(value);
-                setAssignees([]);
-              }}
+              placeholder="Выберите должность главы"
+              onChange={setRole}
             />
-          </LabeledList.Item>
-        )}
+          ) : (
+            <AssigneePicker
+              crew={crew}
+              selected={assignees}
+              onChange={setAssignees}
+            />
+          )}
+        </LabeledList.Item>
         <LabeledList.Item label="Приоритет">
           <EntrySelect
             options={[
@@ -293,19 +357,21 @@ function TaskForm(props: { close: () => void }) {
       </LabeledList>
       <Box mt={1}>
         <Button
+          className="CommandTablet__primary"
           icon="check"
           disabled={
             !title.trim() ||
-            !description.trim() ||
-            (!validAssignees && !validRole) ||
+            (assignRole ? !validRole : !validAssignees) ||
             (!!deadline && !minutes)
           }
           onClick={() => {
             act('create_task', {
               title: title.trim(),
               description: description.trim(),
-              targets: role ? undefined : assignees.map((entry) => entry.id),
-              role: role || undefined,
+              targets: assignRole
+                ? undefined
+                : assignees.map((entry) => entry.id),
+              role: assignRole ? role : undefined,
               priority: priority || undefined,
               deadline: minutes ? `${minutes} мин.` : undefined,
             });
@@ -370,11 +436,13 @@ function TaskDetail(props: { task: Task; close: () => void }) {
         {task.deadline && (
           <LabeledList.Item label="Срок">{task.deadline}</LabeledList.Item>
         )}
-        <LabeledList.Item label="Описание">
-          <Box style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {task.description}
-          </Box>
-        </LabeledList.Item>
+        {!!task.description && (
+          <LabeledList.Item label="Описание">
+            <Box style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {task.description}
+            </Box>
+          </LabeledList.Item>
+        )}
         {task.comment && (
           <LabeledList.Item label="Последний комментарий">
             <Box style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -395,13 +463,21 @@ function TaskDetail(props: { task: Task; close: () => void }) {
           />
           <Box mt={1}>
             {report && (task.status === 'new' || task.status === 'blocked') && (
-              <Button icon="play" onClick={() => update('working')}>
+              <Button
+                className="CommandTablet__primary"
+                icon="play"
+                onClick={() => update('working')}
+              >
                 Взять в работу
               </Button>
             )}
             {report && task.status === 'working' && (
               <>
-                <Button icon="check" onClick={() => update('review')}>
+                <Button
+                  className="CommandTablet__primary"
+                  icon="check"
+                  onClick={() => update('review')}
+                >
                   Сдать на проверку
                 </Button>
                 <Button
@@ -415,7 +491,11 @@ function TaskDetail(props: { task: Task; close: () => void }) {
             )}
             {manage && task.status === 'review' && (
               <>
-                <Button icon="check" onClick={() => update('closed')}>
+                <Button
+                  className="CommandTablet__primary"
+                  icon="check"
+                  onClick={() => update('closed')}
+                >
                   Принять результат
                 </Button>
                 <Button
@@ -450,6 +530,7 @@ function TaskDetail(props: { task: Task; close: () => void }) {
                   />
                   <Box mt={1}>
                     <Button
+                      className="CommandTablet__primary"
                       icon="check"
                       disabled={
                         !changedAssignees ||

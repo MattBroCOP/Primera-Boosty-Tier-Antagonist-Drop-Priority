@@ -288,6 +288,47 @@
 	TEST_ASSERT_EQUAL(rejected.status, "rejected", "A rejected request must never enter procurement.")
 	TEST_ASSERT_EQUAL(length(service.order_data(cargo, ACCOUNT_CAR, list())), 1, "Cargo must not see rejected requests from other departments.")
 
+/// A request for station-made parts goes from the ordering head to its supplier and back for receipt.
+/datum/unit_test/command_tablet_department_order/Run()
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	var/datum/record/crew/quartermaster = allocate(/datum/record/crew)
+	var/datum/record/crew/director = allocate(/datum/record/crew)
+	var/datum/record/crew/outsider = allocate(/datum/record/crew)
+	service.assignments[REF(quartermaster)] = ACCOUNT_CAR
+	service.assignments[REF(director)] = ACCOUNT_SCI
+	var/requester_role = service.get_role(quartermaster)
+	var/supplier_role = service.get_role(director)
+	var/datum/bank_account/department/account = SSeconomy.get_dep_account(ACCOUNT_CAR)
+	var/initial_balance = account.account_balance
+	var/initial_reserve = account.command_tablet_reserved
+
+	var/list/request = list("title" = "Capacitors", "department" = ACCOUNT_CAR, "supplier" = ACCOUNT_SCI, "count" = 2, "destination" = "Cargo bay")
+	TEST_ASSERT_NULL(service.create_order(quartermaster, requester_role, request), "The quartermaster can order parts from Science.")
+	var/list/inbox = service.order_data(director, supplier_role, list())
+	TEST_ASSERT_EQUAL(length(inbox), 1, "The order must reach the science head's inbox.")
+	TEST_ASSERT(inbox[1]["canAccept"], "Science must be able to take the order.")
+	TEST_ASSERT_EQUAL(length(service.order_data(outsider, null, list(), cargo_logistics = TRUE)), 0, "Cargo's logistics feed must not expose an internal order.")
+	var/datum/command_tablet_order/order = service.orders[inbox[1]["id"]]
+	var/list/action = list("id" = order.id)
+	TEST_ASSERT_NOTNULL(service.act_order("accept_order", quartermaster, requester_role, action, null), "The requesting head cannot take the supplier's action.")
+	TEST_ASSERT_NOTNULL(service.act_order("fulfill_order", director, supplier_role, action, null), "A supplier must accept the request before marking it ready.")
+	TEST_ASSERT_NULL(service.act_order("accept_order", director, supplier_role, action, null), "Science can start preparing the parts.")
+	TEST_ASSERT_NULL(service.act_order("fulfill_order", director, supplier_role, action, null), "Science can mark the requested parts ready.")
+	TEST_ASSERT_NOTNULL(service.act_order("fulfill_order", director, supplier_role, action, null), "A second handover cannot deliver the parts again.")
+	TEST_ASSERT_EQUAL(order.delivered, 2, "Exactly the requested number of parts should await collection.")
+
+	action["count"] = 1
+	action["expectedReceived"] = 0
+	TEST_ASSERT_NOTNULL(service.act_order("receive_order", director, supplier_role, action, null), "The supplier cannot confirm receipt on the requesting department's behalf.")
+	TEST_ASSERT_NULL(service.act_order("receive_order", quartermaster, requester_role, action, null), "Cargo can collect the first part.")
+	TEST_ASSERT_NOTNULL(service.act_order("receive_order", quartermaster, requester_role, action, null), "Repeating the same confirmation cannot collect a different part.")
+	TEST_ASSERT_EQUAL(order.received, 1, "The second part must still await collection.")
+	action["expectedReceived"] = 1
+	TEST_ASSERT_NULL(service.act_order("receive_order", quartermaster, requester_role, action, null), "Cargo can collect the remaining part with a fresh confirmation.")
+	TEST_ASSERT_EQUAL(order.status, "received", "Receipt by the requesting head closes the order.")
+	TEST_ASSERT_EQUAL(account.account_balance, initial_balance, "Station-made parts must not charge the ordering department.")
+	TEST_ASSERT_EQUAL(account.command_tablet_reserved, initial_reserve, "Station-made parts must not reserve trade hub funds.")
+
 /datum/unit_test/command_tablet_acting_access
 	var/list/original_overmap
 	var/datum/command_tablet_service/original_service

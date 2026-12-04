@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   Divider,
+  Icon,
   Input,
   LabeledList,
   NoticeBox,
@@ -14,22 +15,24 @@ import { useBackend } from '../../backend';
 import {
   type Budget,
   type CommandData,
-  isOrderDecision,
+  orderActionLabel,
   wholeNumber,
 } from './data';
 import { Credits, crewOption, EntrySelect } from './Fields';
 
 type OpenQueue = (reference?: string, decisionOnly?: boolean) => void;
-type Payment = 'transfer' | 'bonus';
+export type Payment = 'transfer' | 'bonus';
 
 export function Finance(props: {
+  payment?: Payment;
+  setPayment: (payment?: Payment) => void;
+  newOrder: () => void;
   openOrders: OpenQueue;
   openTasks: OpenQueue;
   openHistory: () => void;
 }) {
-  const { openOrders, openTasks, openHistory } = props;
+  const { openOrders, openTasks, openHistory, payment, setPayment } = props;
   const { data } = useBackend<CommandData>();
-  const [payment, setPayment] = useState<Payment>();
   const { budgets = [], orders = [], tasks = [] } = data;
   const [sources, totals] = useMemo(() => {
     const sources: Budget[] = [];
@@ -46,7 +49,7 @@ export function Finance(props: {
     return [sources, totals] as const;
   }, [budgets]);
   const orderDecisions = useMemo(
-    () => orders.filter(isOrderDecision),
+    () => orders.filter(orderActionLabel),
     [orders],
   );
   const taskDecisions = useMemo(
@@ -67,18 +70,60 @@ export function Finance(props: {
     );
   }
 
+  const decisions = orderDecisions.length + taskDecisions.length;
   return (
     <Stack vertical>
       <Stack.Item>
         <Section
-          title={
-            showsOtherAccounts
-              ? 'Сводка по видимым счетам'
-              : 'Финансовая сводка'
-          }
+          title={budgets.length === 1 ? budgets[0].name : 'Финансовая сводка'}
           buttons={
-            canPay && (
-              <>
+            <Button icon="clock-rotate-left" onClick={openHistory}>
+              Операции
+            </Button>
+          }
+        >
+          {budgets.length ? (
+            <Box className="CommandTabletOps__balances">
+              <div>
+                <Box color="label">
+                  {canPay ? 'Доступно к расходу' : 'Свободно на счетах'}
+                </Box>
+                <Box bold fontSize="1.85rem">
+                  <Credits
+                    value={canPay ? totals.spendable : totals.available}
+                  />
+                </Box>
+              </div>
+              <div>
+                <Box color="label">Баланс</Box>
+                <Credits value={totals.balance} />
+              </div>
+              <div>
+                <Box color="label">В резерве</Box>
+                <Credits value={totals.reserved} />
+              </div>
+              {canPay && showsOtherAccounts && (
+                <div>
+                  <Box color="label">Свободно на всех счетах</Box>
+                  <Credits value={totals.available} />
+                </div>
+              )}
+            </Box>
+          ) : (
+            <Box color="label">Для вашей роли нет доступных счетов.</Box>
+          )}
+          {canPay && (
+            <Stack mt={1} wrap="wrap">
+              <Stack.Item>
+                <Button
+                  className="CommandTablet__primary"
+                  icon="plus"
+                  onClick={props.newOrder}
+                >
+                  Новая заявка
+                </Button>
+              </Stack.Item>
+              <Stack.Item>
                 <Button
                   icon="right-left"
                   onClick={() => setPayment('transfer')}
@@ -88,205 +133,128 @@ export function Finance(props: {
                 <Button icon="award" onClick={() => setPayment('bonus')}>
                   Премия
                 </Button>
-              </>
-            )
-          }
-        >
-          <Stack justify="space-between" wrap="wrap" mb={1}>
-            <Stack.Item grow>
-              <Summary label="Баланс" value={totals.balance} />
-            </Stack.Item>
-            <Stack.Item grow>
-              <Summary label="В резерве" value={totals.reserved} />
-            </Stack.Item>
-            <Stack.Item grow>
-              <Summary
-                label="Свободно"
-                value={totals.available}
-                prominent={!showsOtherAccounts}
-              />
-            </Stack.Item>
-            {canPay && showsOtherAccounts && (
-              <Stack.Item grow>
-                <Summary
-                  label="Доступно к расходу"
-                  value={totals.spendable}
-                  prominent
-                />
               </Stack.Item>
-            )}
-          </Stack>
+            </Stack>
+          )}
         </Section>
       </Stack.Item>
-      <Stack.Item>
-        <Stack wrap="wrap" align="start">
-          <Stack.Item grow basis="31rem" style={{ minWidth: 0 }}>
-            <Section
-              title="Счета"
-              buttons={
-                <Button icon="clock-rotate-left" onClick={openHistory}>
-                  Операции
-                </Button>
-              }
-            >
-              {budgets.length ? (
-                <Table>
-                  <Table.Row header>
-                    <Table.Cell header color="label" pb={0.75}>
-                      Отдел
-                    </Table.Cell>
-                    <Table.Cell
-                      header
-                      color="label"
-                      textAlign="right"
-                      pb={0.75}
-                    >
-                      Баланс
-                    </Table.Cell>
-                    <Table.Cell
-                      header
-                      color="label"
-                      textAlign="right"
-                      pb={0.75}
-                    >
-                      Резерв
-                    </Table.Cell>
-                    <Table.Cell
-                      header
-                      color="label"
-                      textAlign="right"
-                      pb={0.75}
-                    >
-                      Свободно
-                    </Table.Cell>
-                  </Table.Row>
-                  {budgets.map((budget) => (
-                    <Table.Row key={budget.id} className="candystripe">
-                      <Table.Cell
-                        py={0.7}
-                        pl={0.75}
-                        style={{ overflowWrap: 'anywhere' }}
-                      >
-                        {budget.name}
-                      </Table.Cell>
-                      <Table.Cell textAlign="right" pl={1}>
-                        <Credits value={budget.balance} />
-                      </Table.Cell>
-                      <Table.Cell
-                        color={budget.reserved ? 'average' : 'label'}
-                        textAlign="right"
-                        pl={1}
-                      >
-                        <Credits value={budget.reserved} />
-                      </Table.Cell>
-                      <Table.Cell bold textAlign="right" pl={1} pr={0.75}>
-                        <Credits value={budget.available} />
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                </Table>
-              ) : (
-                <Box color="label">Для вашей роли нет доступных счетов.</Box>
-              )}
-            </Section>
-          </Stack.Item>
-          {!data.adjunct && (
-            <Stack.Item grow basis="16rem" style={{ minWidth: 0 }}>
-              <Section title="Требуют решения">
-                {!orderDecisions.length && !taskDecisions.length ? (
-                  <Box color="label">
-                    Нет заявок и поручений, которые ждут вашего решения.
-                  </Box>
-                ) : (
-                  <Stack vertical>
-                    {orderDecisions.length > 0 && (
-                      <Stack.Item>
-                        <Button
-                          fluid
-                          icon="boxes-stacked"
-                          onClick={() => openOrders(undefined, true)}
-                        >
-                          Заявки · {orderDecisions.length}
-                        </Button>
-                        {orderDecisions.slice(0, 3).map((order) => (
-                          <DecisionLink
-                            key={order.id}
-                            title={order.title}
-                            detail={
-                              order.canApprove
-                                ? 'Утвердить цену'
-                                : 'Подобрать товар'
-                            }
-                            onClick={() => openOrders(order.id)}
-                          />
-                        ))}
-                      </Stack.Item>
-                    )}
-                    {taskDecisions.length > 0 && (
-                      <Stack.Item>
-                        <Button
-                          fluid
-                          icon="clipboard-check"
-                          onClick={() => openTasks(undefined, true)}
-                        >
-                          Поручения · {taskDecisions.length}
-                        </Button>
-                        {taskDecisions.slice(0, 3).map((task) => (
-                          <DecisionLink
-                            key={task.id}
-                            title={task.title}
-                            detail="Проверить результат"
-                            onClick={() => openTasks(task.id)}
-                          />
-                        ))}
-                      </Stack.Item>
-                    )}
-                  </Stack>
-                )}
-              </Section>
-            </Stack.Item>
-          )}
-        </Stack>
-      </Stack.Item>
+      {!data.adjunct && (
+        <Stack.Item>
+          <Section
+            title={
+              decisions ? `Требуют решения · ${decisions}` : 'Требуют решения'
+            }
+          >
+            {!decisions && (
+              <Box color="label">
+                Нет заявок и поручений, которые ждут вашего решения.
+              </Box>
+            )}
+            {orderDecisions.slice(0, 3).map((order) => (
+              <DecisionLink
+                key={order.id}
+                title={order.title}
+                detail={orderActionLabel(order)}
+                onClick={() => openOrders(order.id)}
+              />
+            ))}
+            {orderDecisions.length > 3 && (
+              <Button
+                icon="list"
+                mt={0.5}
+                onClick={() => openOrders(undefined, true)}
+              >
+                Все заявки · {orderDecisions.length}
+              </Button>
+            )}
+            {taskDecisions.slice(0, 3).map((task) => (
+              <DecisionLink
+                key={task.id}
+                title={task.title}
+                detail="Проверить поручение"
+                onClick={() => openTasks(task.id)}
+              />
+            ))}
+            {taskDecisions.length > 3 && (
+              <Button
+                icon="list"
+                mt={0.5}
+                onClick={() => openTasks(undefined, true)}
+              >
+                Все поручения · {taskDecisions.length}
+              </Button>
+            )}
+          </Section>
+        </Stack.Item>
+      )}
+      {budgets.length > 1 && (
+        <Stack.Item>
+          <Section title="Счета отделов">
+            <Table>
+              <Table.Row header>
+                <Table.Cell header color="label" pb={0.75}>
+                  Отдел
+                </Table.Cell>
+                <Table.Cell header color="label" textAlign="right" pb={0.75}>
+                  Баланс
+                </Table.Cell>
+                <Table.Cell header color="label" textAlign="right" pb={0.75}>
+                  Резерв
+                </Table.Cell>
+                <Table.Cell header color="label" textAlign="right" pb={0.75}>
+                  Свободно
+                </Table.Cell>
+              </Table.Row>
+              {budgets.map((budget) => (
+                <Table.Row key={budget.id} className="candystripe">
+                  <Table.Cell
+                    py={0.7}
+                    pl={0.75}
+                    style={{ overflowWrap: 'anywhere' }}
+                  >
+                    {budget.name}
+                  </Table.Cell>
+                  <Table.Cell textAlign="right" pl={1}>
+                    <Credits value={budget.balance} />
+                  </Table.Cell>
+                  <Table.Cell
+                    color={budget.reserved ? 'average' : 'label'}
+                    textAlign="right"
+                    pl={1}
+                  >
+                    <Credits value={budget.reserved} />
+                  </Table.Cell>
+                  <Table.Cell bold textAlign="right" pl={1} pr={0.75}>
+                    <Credits value={budget.available} />
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table>
+          </Section>
+        </Stack.Item>
+      )}
     </Stack>
-  );
-}
-
-function Summary(props: { label: string; value: number; prominent?: boolean }) {
-  const { label, value, prominent } = props;
-  return (
-    <>
-      <Box color="label" mb={0.5}>
-        {label}
-      </Box>
-      <Box bold fontSize="1.5rem" color={prominent ? 'good' : undefined}>
-        <Credits value={value} />
-      </Box>
-    </>
   );
 }
 
 function DecisionLink(props: {
   title: string;
-  detail: string;
+  detail?: string;
   onClick: () => void;
 }) {
   return (
-    <Box mt={0.75}>
-      <Button
-        color="transparent"
-        fluid
-        ellipsis
-        textAlign="left"
-        tooltip={props.title}
-        onClick={props.onClick}
-      >
-        {props.title}
-      </Button>
-      <Box ml={0.75} color="label">
-        {props.detail}
-      </Box>
-    </Box>
+    <Button
+      fluid
+      className="CommandTabletOps__decision"
+      color="transparent"
+      textAlign="left"
+      onClick={props.onClick}
+    >
+      <span>{props.title}</span>
+      <span>
+        {props.detail} <Icon name="chevron-right" />
+      </span>
+    </Button>
   );
 }
 
@@ -441,6 +409,7 @@ function PaymentForm(props: {
       )}
       <Box mt={1}>
         <Button.Confirm
+          className="CommandTablet__primary"
           icon="check"
           disabled={!valid}
           confirmContent="Подтвердить перечисление"

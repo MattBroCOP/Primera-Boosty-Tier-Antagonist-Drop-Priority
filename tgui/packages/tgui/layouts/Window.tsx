@@ -23,8 +23,6 @@ import {
   recallWindowGeometry,
   resizeStartHandler,
   setWindowKey,
-  setWindowPosition,
-  storeWindowGeometry,
 } from '../drag';
 import { suspendStart } from '../events/handlers/suspense';
 import { createLogger } from '../logging';
@@ -171,11 +169,6 @@ function WindowContent(props: ContentProps) {
       dragStartHandler(event);
     }
   }
-
-  Byond.subscribeTo('resetposition', (payload) => {
-    setWindowPosition([0, 0]);
-    storeWindowGeometry();
-  });
 
   return (
     <Layout.Content

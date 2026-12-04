@@ -1,154 +1,231 @@
-import { useState } from 'react';
-import { Box, Button, LabeledList, Section, Stack } from 'tgui-core/components';
+import { useMemo, useState } from 'react';
+import { Box, Button, Icon, Input, Section, Stack } from 'tgui-core/components';
 import { useBackend } from '../../backend';
-import type { CommandData } from './data';
+import type { CommandData, Role } from './data';
 import { crewOption, EntrySelect } from './Fields';
+
+function holders(role: Role) {
+  return (
+    role.members ??
+    (role.holder
+      ? [{ id: role.holder, name: role.holderName || role.holder }]
+      : [])
+  );
+}
 
 export function Access() {
   const { act, data } = useBackend<CommandData>();
   const { roles = [], crew = [], devices = [] } = data;
-  const [role, setRole] = useState('');
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [selected, setSelected] = useState('');
   const [target, setTarget] = useState('');
-  const assignable = roles.filter(
-    (entry) => entry.canAssign ?? entry.id !== 'captain',
-  );
-  const canGrant =
-    assignable.some((entry) => entry.id === role) &&
-    crew.some((entry) => entry.id === target);
+  const [query, setQuery] = useState('');
+  const currentRole = roles.find((role) => role.id === selected);
+  const candidates = useMemo(() => {
+    const currentMembers = new Set(
+      currentRole && holders(currentRole).map((member) => member.id),
+    );
+    return crew
+      .filter(
+        (member) =>
+          member.id !== data.memberId && !currentMembers.has(member.id),
+      )
+      .map(crewOption);
+  }, [crew, currentRole, data.memberId]);
+  const matchingDevices = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return devices.filter(
+      (device) =>
+        !term ||
+        [device.name, device.owner, device.id].some((value) =>
+          value?.toLowerCase().includes(term),
+        ),
+    );
+  }, [devices, query]);
 
   if (!data.canAdmin || data.adjunct) return null;
 
   return (
-    <Stack vertical>
-      <Stack.Item>
-        <Section title="Назначение ролей">
-          <LabeledList>
-            <LabeledList.Item label="Роль">
-              <EntrySelect
-                options={assignable}
-                value={role}
-                onChange={setRole}
-                placeholder="Выберите роль"
-              />
-            </LabeledList.Item>
-            <LabeledList.Item label="Сотрудник">
-              <EntrySelect
-                options={crew.map(crewOption)}
-                value={target}
-                onChange={setTarget}
-                placeholder="Выберите сотрудника"
-                search
-              />
-            </LabeledList.Item>
-          </LabeledList>
-          <Box mt={1}>
-            <Button.Confirm
-              disabled={!canGrant}
-              icon="user-plus"
-              confirmContent="Подтвердить назначение"
-              onClick={() => act('grant', { role, target })}
-            >
-              Назначить роль
-            </Button.Confirm>
-          </Box>
-        </Section>
-      </Stack.Item>
-      <Stack.Item>
-        <Section title="Действующие назначения">
-          {roles.length ? (
-            <LabeledList>
-              {roles.map((entry) => {
-                const members =
-                  entry.members ??
-                  (entry.holder
-                    ? [
-                        {
-                          id: entry.holder,
-                          name: entry.holderName || entry.holder,
-                        },
-                      ]
-                    : []);
-                return (
-                  <LabeledList.Item key={entry.id} label={entry.name}>
-                    {members.length ? (
-                      members.map((member) => (
-                        <Stack key={member.id} align="center" wrap="wrap">
-                          <Stack.Item grow>{member.name}</Stack.Item>
-                          {!!(entry.canAssign ?? entry.id !== 'captain') && (
-                            <Stack.Item>
-                              <Button.Confirm
-                                icon="user-minus"
-                                color="bad"
-                                confirmContent="Подтвердить снятие роли"
-                                onClick={() =>
-                                  act('revoke', {
-                                    role: entry.id,
-                                    target: member.id,
-                                  })
-                                }
-                              >
-                                Снять роль
-                              </Button.Confirm>
-                            </Stack.Item>
-                          )}
-                        </Stack>
-                      ))
-                    ) : (
-                      <Box color="label">Вакантна</Box>
-                    )}
-                  </LabeledList.Item>
-                );
-              })}
-            </LabeledList>
-          ) : (
-            <Box color="label">Назначений пока нет.</Box>
+    <Section title="Управление доступом">
+      <div className="CommandTabletRecords__switch">
+        <Button
+          selected={!devicesOpen}
+          icon="user-shield"
+          onClick={() => setDevicesOpen(false)}
+        >
+          Назначения
+        </Button>
+        <Button
+          selected={devicesOpen}
+          icon="tablet-screen-button"
+          onClick={() => setDevicesOpen(true)}
+        >
+          Планшеты
+        </Button>
+      </div>
+      {devicesOpen ? (
+        <>
+          {(devices.length > 1 || query) && (
+            <Input
+              mb={1}
+              fluid
+              value={query}
+              onChange={setQuery}
+              aria-label="Поиск планшетов"
+              placeholder="Поиск по номеру или последнему владельцу"
+            />
           )}
-        </Section>
-      </Stack.Item>
-      <Stack.Item>
-        <Section title="Планшеты станции">
-          {devices.length ? (
-            <Stack vertical>
-              {devices.map((device) => (
-                <Stack.Item key={device.id} className="candystripe" p={0.75}>
-                  <Stack align="center" wrap="wrap">
-                    <Stack.Item grow basis="20rem" style={{ minWidth: 0 }}>
-                      <Box bold>{device.name}</Box>
-                      <Box color="label">
-                        {device.id}
-                        {device.owner ? ` · ${device.owner}` : ''}
-                      </Box>
-                    </Stack.Item>
-                    <Stack.Item color={device.frozen ? 'bad' : 'label'}>
-                      {device.frozen ? 'Заблокирован' : 'Доступен'}
-                    </Stack.Item>
-                    <Stack.Item>
-                      <Button.Confirm
-                        color={device.frozen ? 'default' : 'bad'}
-                        icon={device.frozen ? 'unlock' : 'lock'}
-                        confirmContent={
-                          device.frozen
-                            ? 'Вернуть доступ'
-                            : 'Подтвердить блокировку'
-                        }
-                        onClick={() =>
-                          act(device.frozen ? 'unfreeze' : 'freeze', {
-                            id: device.id,
-                          })
-                        }
-                      >
-                        {device.frozen ? 'Разблокировать' : 'Заблокировать'}
-                      </Button.Confirm>
-                    </Stack.Item>
-                  </Stack>
+          {matchingDevices.map((device) => (
+            <div className="CommandTabletRecords__device" key={device.id}>
+              <div>
+                <Box bold>
+                  {device.name}
+                  {device.id === data.deviceId && ' · Ваш планшет'}
+                </Box>
+                <Box color="label">
+                  {device.owner
+                    ? `Последний владелец — ${device.owner}`
+                    : 'Владелец неизвестен'}
+                </Box>
+              </div>
+              <Stack align="center" wrap="wrap">
+                <Stack.Item color={device.frozen ? 'bad' : 'label'}>
+                  {device.frozen ? 'Заблокирован' : 'Доступен'}
                 </Stack.Item>
-              ))}
-            </Stack>
-          ) : (
-            <Box color="label">Нет зарегистрированных планшетов.</Box>
+                <Stack.Item>
+                  <Button.Confirm
+                    color={device.frozen ? 'default' : 'bad'}
+                    icon={device.frozen ? 'unlock' : 'lock'}
+                    confirmContent={
+                      device.frozen
+                        ? 'Вернуть доступ'
+                        : 'Подтвердить блокировку'
+                    }
+                    onClick={() =>
+                      act(device.frozen ? 'unfreeze' : 'freeze', {
+                        id: device.id,
+                      })
+                    }
+                  >
+                    {device.frozen ? 'Разблокировать' : 'Заблокировать'}
+                  </Button.Confirm>
+                </Stack.Item>
+              </Stack>
+            </div>
+          ))}
+          {!matchingDevices.length && (
+            <Box color="label">
+              {devices.length
+                ? 'Планшет не найден.'
+                : 'Нет зарегистрированных планшетов.'}
+              {!!query && (
+                <Button
+                  ml={0.5}
+                  color="transparent"
+                  onClick={() => setQuery('')}
+                >
+                  Сбросить поиск
+                </Button>
+              )}
+            </Box>
           )}
-        </Section>
-      </Stack.Item>
-    </Stack>
+        </>
+      ) : (
+        <>
+          {roles.map((role) => {
+            const members = holders(role);
+            const canAssign = role.canAssign ?? role.id !== 'captain';
+            const editing = canAssign && selected === role.id;
+            const memberNames = members.map((member) => member.name).join(', ');
+            return (
+              <div className="CommandTabletRecords__role" key={role.id}>
+                <button
+                  className="CommandTabletRecords__task"
+                  type="button"
+                  disabled={!canAssign}
+                  aria-expanded={!!editing}
+                  onClick={() => {
+                    setSelected(editing ? '' : role.id);
+                    setTarget('');
+                  }}
+                >
+                  <span>
+                    <strong>{role.name}</strong>
+                    <span className="CommandTabletRecords__meta">
+                      {memberNames || 'Вакантна'}
+                    </span>
+                  </span>
+                  {!!canAssign && (
+                    <Icon name={editing ? 'chevron-up' : 'chevron-down'} />
+                  )}
+                </button>
+                {!!editing && (
+                  <div className="CommandTabletRecords__editor">
+                    {members.map((member) => (
+                      <Stack key={member.id} align="center" wrap="wrap">
+                        <Stack.Item grow>{member.name}</Stack.Item>
+                        <Stack.Item>
+                          <Button.Confirm
+                            icon="user-minus"
+                            color="bad"
+                            confirmContent="Подтвердить снятие"
+                            onClick={() =>
+                              act('revoke', {
+                                role: role.id,
+                                target: member.id,
+                              })
+                            }
+                          >
+                            Снять роль
+                          </Button.Confirm>
+                        </Stack.Item>
+                      </Stack>
+                    ))}
+                    <Box bold>
+                      {members.length && role.id !== 'adjunct'
+                        ? 'Новый руководитель'
+                        : 'Назначить сотрудника'}
+                    </Box>
+                    <div className="CommandTabletRecords__target">
+                      <EntrySelect
+                        options={candidates}
+                        value={target}
+                        onChange={setTarget}
+                        placeholder={
+                          candidates.length
+                            ? 'Выберите сотрудника'
+                            : 'Нет доступных сотрудников'
+                        }
+                        search
+                      />
+                      <Button.Confirm
+                        key={target}
+                        className="CommandTablet__primary"
+                        disabled={
+                          !candidates.some((entry) => entry.id === target)
+                        }
+                        icon="user-plus"
+                        confirmContent="Подтвердить"
+                        onClick={() => {
+                          act('grant', { role: role.id, target });
+                          setTarget('');
+                        }}
+                      >
+                        {members.length && role.id !== 'adjunct'
+                          ? 'Заменить'
+                          : 'Назначить'}
+                      </Button.Confirm>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {!roles.length && (
+            <Box color="label">Роли для назначения отсутствуют.</Box>
+          )}
+        </>
+      )}
+    </Section>
   );
 }

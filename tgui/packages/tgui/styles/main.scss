@@ -21,6 +21,9 @@
 @include meta.load-css('./interfaces/AntagTokens.scss');
 @include meta.load-css('./interfaces/CameraConsole.scss');
 @include meta.load-css('./interfaces/Changelog.scss');
+@include meta.load-css('./interfaces/CommandTablet.scss');
+@include meta.load-css('./interfaces/CommandTabletOperations.scss');
+@include meta.load-css('./interfaces/CommandTabletRecords.scss');
 @include meta.load-css('./interfaces/CrewManifest.scss');
 @include meta.load-css('./interfaces/DnaConsole.scss');
 @include meta.load-css('./interfaces/DroidRelay.scss');

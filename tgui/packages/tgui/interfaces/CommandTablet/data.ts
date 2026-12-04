@@ -5,7 +5,9 @@ export type Entry = {
   name: string;
 };
 
-export type Budget = Entry & {
+export type OrderSource = Entry & { supplierRole?: string };
+
+export type Budget = OrderSource & {
   balance: number;
   reserved: number;
   available: number;
@@ -55,9 +57,12 @@ export type Order = {
   status: string;
   department: string;
   departmentId: string;
+  supplier?: string;
+  supplierName?: string;
   destination: string;
   recipientName?: string;
   requesterName?: string;
+  rejectionComment?: string;
   reason?: string;
   hub?: string;
   pack?: string;
@@ -66,6 +71,9 @@ export type Order = {
   expires?: string;
   pickups?: OrderPickup[];
   canReview?: BooleanLike;
+  canAccept?: BooleanLike;
+  canDecline?: BooleanLike;
+  canFulfill?: BooleanLike;
   canPropose: BooleanLike;
   canApprove: BooleanLike;
   canCancel: BooleanLike;
@@ -81,12 +89,15 @@ export type OrderPickup = {
   revision: number;
 };
 
-export function isOrderDecision(order: Order) {
-  return (
-    order.canReview ||
-    order.canApprove ||
-    (order.status === 'submitted' && order.canPropose)
-  );
+export function orderActionLabel(order: Order) {
+  if (order.canReview) return 'Согласовать заявку';
+  if (order.canAccept) return 'Рассмотреть заявку';
+  if (order.canFulfill) return 'Отметить готовность';
+  if (order.canReceive) return 'Подтвердить получение';
+  if (order.canApprove) return 'Утвердить цену';
+  if (order.canPropose && order.status === 'submitted')
+    return 'Подобрать товар';
+  if (order.canDispatch) return 'Отметить доставку';
 }
 
 export type HistoryEntry = {
@@ -104,6 +115,7 @@ export type HistoryEntry = {
 };
 
 export type CommandData = {
+  viewPage?: string;
   deviceId?: string;
   memberId?: string;
   pda: BooleanLike;
@@ -122,7 +134,9 @@ export type CommandData = {
   noticeKind?: 'bad' | 'good';
   budgets: Budget[];
   transferBudgets?: Entry[];
-  requestDepartments?: Entry[];
+  requestDepartments?: OrderSource[];
+  suppliers?: Entry[];
+  orderReply?: { requestId: string; orderId?: string | null };
   crew: CrewMember[];
   roles: Role[];
   devices: Device[];
@@ -145,6 +159,8 @@ export const taskStates: Record<string, [string, string?]> = {
 
 export const orderStates: Record<string, [string, string?]> = {
   department_review: ['На согласовании у главы', 'average'],
+  awaiting_supplier: ['Ожидает исполнителя', 'average'],
+  in_progress: ['В работе', 'primary'],
   submitted: ['Отправлена', 'label'],
   proposed: ['На согласовании цены', 'average'],
   approved: ['Согласована', 'good'],
@@ -152,6 +168,7 @@ export const orderStates: Record<string, [string, string?]> = {
   ready: ['Готова к выдаче', 'primary'],
   received: ['Выдана', 'good'],
   rejected: ['Отклонена', 'bad'],
+  supplier_declined: ['Отказ исполнителя', 'bad'],
   canceled: ['Отменена', 'label'],
 };
 

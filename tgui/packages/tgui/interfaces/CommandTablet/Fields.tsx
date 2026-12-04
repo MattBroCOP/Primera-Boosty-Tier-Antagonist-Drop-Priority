@@ -15,10 +15,32 @@ export function EntrySelect(props: {
   search?: boolean;
 }) {
   const { options, value, onChange, placeholder, search } = props;
+  const selected = options.find((entry) => entry.id === value);
+  if (!search || options.length <= 8) {
+    return (
+      <select
+        className="CommandTablet__select"
+        aria-label={placeholder}
+        disabled={!options.length}
+        value={selected?.id ?? ''}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      >
+        {!options.some((entry) => entry.id === '') && (
+          <option value="" disabled>
+            {placeholder}
+          </option>
+        )}
+        {options.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {entry.name}
+          </option>
+        ))}
+      </select>
+    );
+  }
   return (
     <Dropdown
-      disabled={!options.length}
-      displayText={options.find((entry) => entry.id === value)?.name}
+      displayText={selected?.name}
       fluid
       options={options.map((entry) => ({
         value: entry.id,
@@ -27,7 +49,7 @@ export function EntrySelect(props: {
       selected={value || null}
       onSelected={onChange}
       placeholder={placeholder}
-      searchInput={search && options.length > 8}
+      searchInput
       width="100%"
     />
   );
