@@ -139,9 +139,9 @@
 		return null
 	for(var/inlet_dir in list(REVERSE_DIR(dir), turn(dir, 90), turn(dir, -90)))
 		var/turf/inlet = get_step(get_step(src, inlet_dir), inlet_dir)
-		var/obj/machinery/overmap_autocannon_loader/loader = locate() in inlet
-		if(!QDELETED(loader) && loader.mounted_gun() == src)
-			return loader
+		for(var/obj/machinery/overmap_autocannon_loader/loader in inlet)
+			if(!QDELETED(loader) && loader.mounted_gun() == src)
+				return loader
 
 /obj/machinery/overmap_autocannon/proc/firing_muzzle()
 	return clear_muzzle_ahead(src)
@@ -420,3 +420,24 @@
 	ammo_type = /obj/item/stack/overmap_autocannon_shell/heavy
 	reserve_capacity = 8
 	shell_load_time = 2 SECONDS
+
+/obj/machinery/overmap_autocannon_loader/compact/Initialize(mapload)
+	. = ..()
+	AddElement(/datum/element/simple_rotation)
+
+/obj/machinery/overmap_autocannon_loader/compact/examine(mob/user)
+	. = ..()
+	if(anchored)
+		var/obj/machinery/overmap_autocannon/gun = mounted_gun()
+		if(gun)
+			. += span_notice("Лоток подключён к орудию «[gun.name]».")
+		. += span_notice("Лоток можно открутить от пола гаечным ключом.")
+	else
+		. += span_notice("Установите лоток внутри корпуса в двух клетках от орудия. Поверните его к орудию через Alt + щелчок и закрепите гаечным ключом.")
+
+/obj/machinery/overmap_autocannon_loader/compact/wrench_act(mob/living/user, obj/item/tool)
+	if(default_unfasten_wrench(user, tool) != SUCCESSFUL_UNFASTEN)
+		return ITEM_INTERACT_BLOCKING
+	if(anchored)
+		balloon_alert(user, mounted_gun() ? "подключён к орудию" : "нет связи с орудием")
+	return ITEM_INTERACT_SUCCESS
