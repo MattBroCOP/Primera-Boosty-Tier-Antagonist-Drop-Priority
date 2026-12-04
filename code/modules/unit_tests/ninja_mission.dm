@@ -197,6 +197,13 @@
 	var/datum/dynamic_ruleset/roundstart/space_ninja/ruleset = allocate(__IMPLIED_TYPE__)
 	var/mob/dead/new_player/lobby = allocate(/mob/dead/new_player)
 	lobby.mind_initialize()
+	var/list/menu = SScentral.ui_static_data(lobby)
+	var/ninja_role_type
+	for(var/list/role as anything in menu["roles"])
+		if(role["id"] == "space_ninja")
+			ninja_role_type = SScentral.antag_token_roles[role["id"]]
+			break
+	TEST_ASSERT_EQUAL(ninja_role_type, /datum/dynamic_ruleset/roundstart/space_ninja, "The token menu did not offer the roundstart ninja role.")
 	var/datum/job/space_ninja/job = SSjob.get_job_type(/datum/job/space_ninja)
 	var/turf/landing = job.get_roundstart_spawn_point()
 	var/turf/open/floor/test_landing
@@ -219,16 +226,25 @@
 	TEST_ASSERT(is_safe_ninja_spawn(landing), "The roundstart job selected an unsafe tile outside the station or in vacuum.")
 	TEST_ASSERT_NOTNULL(landing, "The ninja job did not supply a roundstart location.")
 	TEST_ASSERT(ruleset.can_be_selected(), "Dynamic did not offer the role with a valid destination.")
-	// Give Dynamic the same opt-in, account key and ban cache as a connected lobby player.
+	// A token buyer may opt out of ordinary rolls and still request this role explicitly.
 	var/datum/client_interface/ninja_lobby/client = allocate(/datum/client_interface/ninja_lobby)
 	var/datum/preferences/preferences = allocate(/datum/preferences, client)
 	client.prefs = preferences
-	preferences.be_special = list(ROLE_NINJA)
-	preferences.value_cache[/datum/preference/toggle/antag_roll] = TRUE
+	preferences.be_special = list()
+	preferences.value_cache[/datum/preference/toggle/antag_roll] = FALSE
 	client.ban_cache = list()
 	lobby.key = client.key
 	lobby.mock_client = client
 	client.mob = lobby
+	var/datum/dynamic_ruleset/roundstart/purchased_ninja = allocate(ninja_role_type)
+	purchased_ninja.antag_token_ckey = client.ckey
+	var/token_prepared = purchased_ninja.prepare_execution(25, list(lobby))
+	var/token_forced_job = LAZYACCESS(SSjob.forced_occupations, lobby.mind)
+	SSdynamic.antag_token_rulesets += purchased_ninja
+	var/ordinary_ninja_available = ruleset.can_be_selected()
+	SSdynamic.antag_token_rulesets -= purchased_ninja
+	preferences.be_special = list(ROLE_NINJA)
+	preferences.value_cache[/datum/preference/toggle/antag_roll] = TRUE
 	var/prepared = ruleset.prepare_execution(25, list(lobby))
 	var/datum/job/forced_job = SSjob.get_job_type(LAZYACCESS(SSjob.forced_occupations, lobby.mind))
 	LAZYREMOVE(SSjob.forced_occupations, lobby.mind)
@@ -241,6 +257,9 @@
 	preferences.parent = null
 	if(assigned)
 		job.current_positions--
+	TEST_ASSERT(token_prepared && (lobby.mind in purchased_ninja.selected_minds), "An explicit token purchase did not reserve the buyer with ordinary antagonist rolls disabled.")
+	TEST_ASSERT_NULL(token_forced_job, "The token reservation forced a ninja job before payment.")
+	TEST_ASSERT(!ordinary_ninja_available, "Dynamic offered an ordinary ninja while a buyer held the only slot.")
 	TEST_ASSERT(prepared && forced_job == job, "Dynamic did not reserve the ninja job for an eligible volunteer.")
 	TEST_ASSERT(assigned && lobby.mind.assigned_role == job, "The job controller could not give the lobby player the ninja job.")
 	var/mob/living/carbon/human/operative = landing.JoinPlayerHere(/mob/living/carbon/human/consistent, TRUE)
