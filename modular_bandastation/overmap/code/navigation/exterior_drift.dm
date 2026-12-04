@@ -9,14 +9,14 @@
 /** Like native hyperspace: whoever leaves a hull under way clings to it or is swept away astern. */
 /area/space/overmap_flight/proc/catch_drifter(atom/movable/drifter)
 	var/datum/overmap/navigation/space/navigation = navigation_ref?.resolve()
-	if(!navigation?.parallax_direction || QDELETED(drifter) || drifter.anchored || iseffect(drifter) || istype(drifter, /obj/projectile) || HAS_TRAIT(drifter, TRAIT_HYPERSPACED))
+	if(!navigation?.exterior_motion_direction || QDELETED(drifter) || drifter.anchored || iseffect(drifter) || istype(drifter, /obj/projectile) || HAS_TRAIT(drifter, TRAIT_HYPERSPACED))
 		return
-	drifter.AddComponent(/datum/component/shuttle_cling/overmap, REVERSE_DIR(navigation.parallax_direction), navigation)
+	drifter.AddComponent(/datum/component/shuttle_cling/overmap, REVERSE_DIR(navigation.exterior_motion_direction), navigation)
 
 /datum/overmap/navigation/space/update_parallax()
-	var/was_moving = parallax_direction
+	var/was_moving = exterior_motion_direction
 	. = ..()
-	if(was_moving || !parallax_direction || !exterior || QDELETED(vessel))
+	if(was_moving || !exterior_motion_direction || !exterior || QDELETED(vessel))
 		return
 	// Whoever is already outside when the hull gets under way is left behind as well.
 	var/list/bounds = vessel.return_coords()
@@ -460,7 +460,8 @@
 /datum/component/shuttle_cling/overmap/is_on_hyperspace(atom/movable/clinger)
 	var/datum/overmap/navigation/space/navigation = navigation_ref?.resolve()
 	var/turf/tile = clinger?.loc
-	return navigation?.parallax_direction && navigation.exterior && isspaceturf(tile) && tile.loc == navigation.exterior
+	// A detached body keeps the direction imparted when it first left the hull.
+	return navigation?.exterior_motion_direction && navigation.exterior && isspaceturf(tile) && tile.loc == navigation.exterior
 
 /datum/component/shuttle_cling/overmap/update_state()
 	var/datum/overmap/navigation/space/navigation = navigation_ref?.resolve()

@@ -1,10 +1,12 @@
-/// Ship kinematics, in metres and metres per second. The bound sector writes this record.
+/// Ship kinematics in sector units and seconds. The bound sector writes this record.
 /datum/overmap/motion
 	var/sector_x = 0
 	var/sector_y = 0
 	var/heading = 90
 	var/velocity_x = 0
 	var/velocity_y = 0
+	/// Degrees per second, positive clockwise.
+	var/angular_velocity = 0
 	var/speed = 0
 	/// Start of the next movement interval, in world.time units.
 	var/last_update
@@ -22,26 +24,30 @@
 	ship.sync_passengers()
 	return TRUE
 
-/// Apply an impulse after integrating the previous velocity to the time of the command.
-/datum/overmap/sector/proc/set_ship_velocity(datum/overmap/navigation/ship, vx, vy)
+/// Apply a linear impulse and optionally a spin after integrating the previous motion.
+/datum/overmap/sector/proc/set_ship_velocity(datum/overmap/navigation/ship, vx, vy, angular_velocity)
 	if(!owns_motion(ship))
 		return FALSE
 	advance_to(world.time)
 	if(!owns_motion(ship) || ship.carrier_host())
 		return FALSE
-	write_velocity(ship.motion, vx, vy, world.time)
+	var/datum/overmap/motion/state = ship.motion
+	if(!isnull(angular_velocity))
+		state.angular_velocity = angular_velocity
+	write_velocity(state, vx, vy, max(state.last_update, world.time))
 	ship.sync_passengers()
 	return TRUE
 
 /// Publish a position within an already synchronized sector tick or an atomic fleet transfer.
-/datum/overmap/sector/proc/place_ship_at_boundary(datum/overmap/navigation/ship, x, y, heading, vx = 0, vy = 0, timestamp = world.time)
+/datum/overmap/sector/proc/place_ship_at_boundary(datum/overmap/navigation/ship, x, y, heading, vx = 0, vy = 0, timestamp = world.time, angular_velocity = 0)
 	SHOULD_NOT_SLEEP(TRUE)
 	if(!owns_motion(ship))
 		return FALSE
 	var/datum/overmap/motion/state = ship.motion
 	state.sector_x = x
 	state.sector_y = y
-	state.heading = heading
+	state.heading = WRAP(heading, 0, 360)
+	state.angular_velocity = angular_velocity
 	write_velocity(state, vx, vy, timestamp)
 	return TRUE
 
@@ -93,6 +99,15 @@
 	var/start = simulated_until
 	simulated_until = timestamp
 	var/list/members = get_ship_navigations()
+	// Hull and projectile sweeps must see the same segments, including during a stalled tick.
+	while(start < timestamp)
+		var/end = min(start + OVERMAP_MOTION_STEP, timestamp)
+		simulate_interval(start, end, members)
+		start = end
+
+/// Publish all hull endpoints before advancing kinetic contacts over this interval.
+/datum/overmap/sector/proc/simulate_interval(start, timestamp, list/members)
+	PRIVATE_PROC(TRUE)
 	var/list/ship_starts
 	if(needs_motion_segments())
 		ship_starts = list()
@@ -125,35 +140,37 @@
 		return
 	var/datum/overmap/motion/state = ship.motion
 	var/seconds = max(0, timestamp - state.last_update) / (1 SECONDS)
+	if(!seconds)
+		return
 	state.last_update = timestamp
-	if(!seconds || !ship.helm_engaged || ship.arrival_pending)
+	if(ship.arrival_pending || (!ship.helm_engaged && !state.speed && !state.angular_velocity))
 		return
 	var/datum/overmap/site/site = ship.flight_destination()
-	if(ship.autopilot.is_active())
+	if(ship.autopilot_is_steering())
 		if(QDELETED(site))
-			effects += CALLBACK(ship, TYPE_PROC_REF(/datum/overmap/navigation, stop), "Точка назначения недоступна")
-			return
-		ship.autopilot.steer(ship)
-		if(!ship.helm_engaged)
-			return
-	var/turn = WRAP(ship.requested_heading - state.heading + 180, 0, 360) - 180
-	state.heading = WRAP(state.heading + clamp(turn, -ship.turn_rate() * seconds, ship.turn_rate() * seconds), 0, 360)
-	var/available = ship.flight_speed_order(site, turn)
+			ship.clear_flight_order("Точка назначения недоступна")
+		else if(!ship.propulsion_available())
+			ship.request_brake()
+			ship.status = "Автопилот: потеря маршевой тяги"
+		else
+			ship.autopilot.steer(ship)
+	var/available = ship.autopilot_is_steering() ? ship.flight_speed_order(site) : 0
 	var/list/step = ship.propulsion_step(seconds, available)
 	var/list/impact = trace_terrain(state.sector_x, state.sector_y, step[1], step[2], ship.radius)
 	var/distance = sqrt(step[1] ** 2 + step[2] ** 2)
 	var/fraction = impact && impact[2] < 1 ? max(0, impact[2] - 1 / max(1, distance)) : 1
-	place_ship_at_boundary(ship, state.sector_x + step[1] * fraction, state.sector_y + step[2] * fraction, state.heading, step[3], step[4], timestamp)
+	place_ship_at_boundary(ship, state.sector_x + step[1] * fraction, state.sector_y + step[2] * fraction, step[5], step[3], step[4], timestamp, step[6])
 	ship.travelled += distance * fraction
 	if(impact)
 		effects += CALLBACK(ship, TYPE_PROC_REF(/datum/overmap/navigation, finish_collision), impact[1], state.speed)
 		write_velocity(state, 0, 0, timestamp)
-	else if(site && state.speed <= OVERMAP_NAV_STOPPED_SPEED && (!ship.braking || ship.autopilot.is_active()) && ship.prepared_site == site && !ship.preparing && ship.in_arrival_range(site))
+		state.angular_velocity = 0
+	else if(ship.autopilot_is_steering() && site && state.speed <= OVERMAP_NAV_STOPPED_SPEED && state.can_latch() && ship.prepared_site == site && !ship.preparing && ship.in_arrival_range(site))
 		ship.arrival_pending = TRUE
 		effects += CALLBACK(ship, TYPE_PROC_REF(/datum/overmap/navigation, arrive), site)
-	else if(ship.braking && !ship.autopilot.is_active() && state.speed <= OVERMAP_NAV_STOPPED_SPEED)
-		effects += CALLBACK(ship, TYPE_PROC_REF(/datum/overmap/navigation, stop), "Движение остановлено")
-	else
+	else if(ship.braking && !ship.autopilot.is_active())
+		ship.finish_braking()
+	else if(ship.helm_engaged)
 		ship.status = ship.braking ? "Торможение" : "В пути"
 
 /// First solid obstacle and contact fraction for a swept hull (also used by coupled ships).
@@ -172,53 +189,18 @@
 			obstacle = terrain
 	return obstacle ? list(obstacle, fraction) : null
 
-/**
- * Return displacement and final velocity without mutating the live ship, also used by the chart forecast.
- *
- * Arguments:
- * * damping - Deceleration per second that acts whatever the engines do
- * * acceleration - Acceleration available from the engines at the time of the step or forecast
- * * speed_limit - Maximum powered speed for manual flight at that same time
- */
-/datum/overmap/motion/proc/thrust_step(seconds, available, direction, heading, vx, vy, damping, acceleration, speed_limit, autopilot, braking)
-	var/heading_x = sin(heading)
-	var/heading_y = cos(heading)
-	var/change_x = heading_x * available - vx
-	var/change_y = heading_y * available - vy
-	if(!autopilot && !braking)
-		var/forward_speed = heading_x * vx + heading_y * vy
-		var/budget = acceleration * seconds
-		var/forward_change = clamp(available - forward_speed, -budget, budget)
-		var/side_change = budget * (!!(direction & EAST) - !!(direction & WEST))
-		var/requested = sqrt(forward_change ** 2 + side_change ** 2)
-		var/budget_scale = requested > budget ? budget / requested : 1
-		var/next_x = vx + (heading_x * forward_change + heading_y * side_change) * budget_scale
-		var/next_y = vy + (heading_y * forward_change - heading_x * side_change) * budget_scale
-		var/next_speed = sqrt(next_x ** 2 + next_y ** 2)
-		// Permit steering at the cap, and preserve existing drift after engine damage.
-		var/limit = max(speed_limit, sqrt(vx ** 2 + vy ** 2))
-		var/scale = next_speed > limit ? limit / next_speed : 1
-		change_x = next_x * scale - vx
-		change_y = next_y * scale - vy
-	else
-		if(braking)
-			change_x = -vx
-			change_y = -vy
-	var/change_length = sqrt(change_x ** 2 + change_y ** 2)
-	var/duration = acceleration ? min(seconds, change_length / acceleration) : 0
-	var/fraction = change_length ? acceleration * duration / change_length : 0
-	if(autopilot || braking)
-		change_x *= fraction
-		change_y *= fraction
-	var/next_x = vx + change_x
-	var/next_y = vy + change_y
-	var/step_x = vx * seconds + change_x * (seconds - duration / 2)
-	var/step_y = vy * seconds + change_y * (seconds - duration / 2)
-	var/next_speed = sqrt(next_x ** 2 + next_y ** 2)
-	if(damping > 0 && next_speed > 0)
-		var/loss = min(next_speed, damping * seconds)
-		step_x -= next_x / next_speed * loss * seconds / 2
-		step_y -= next_y / next_speed * loss * seconds / 2
-		next_x *= (next_speed - loss) / next_speed
-		next_y *= (next_speed - loss) / next_speed
-	return list(step_x, step_y, next_x, next_y)
+/// Docking collars cannot take a hull that is still turning appreciably.
+/datum/overmap/motion/proc/can_latch()
+	return abs(angular_velocity) <= OVERMAP_DOCK_ANGULAR_SPEED
+
+/// Integrate constant world acceleration and angular acceleration without modifying live motion.
+/proc/overmap_motion_step(seconds, vx, vy, heading, omega, ax = 0, ay = 0, alpha = 0)
+	var/half_squared_time = seconds ** 2 / 2
+	return list(
+		vx * seconds + ax * half_squared_time,
+		vy * seconds + ay * half_squared_time,
+		vx + ax * seconds,
+		vy + ay * seconds,
+		WRAP(heading + omega * seconds + alpha * half_squared_time, 0, 360),
+		omega + alpha * seconds,
+	)

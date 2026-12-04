@@ -349,6 +349,7 @@
 #include "overmap_planet.dm"
 #include "overmap_power.dm"
 #include "overmap_ship_docking.dm"
+#include "overmap_thruster.dm"
 #include "trade_hub.dm"
 #include "../../../modular_bandastation/explorers/code/tests.dm"
 #include "../../../modular_bandastation/space_combat/code/kinetic_tests.dm"

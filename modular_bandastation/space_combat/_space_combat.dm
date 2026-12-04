@@ -11,6 +11,14 @@
 #define OVERMAP_AUTOCANNON_SPEED 55
 /// Keep confirmed impacts past a normal console refresh.
 #define OVERMAP_KINETIC_IMPACT_MEMORY (2 SECONDS)
+/// Keep only the strongest crew cue when multiple weapons hit together.
+#define OVERMAP_IMPACT_FEEDBACK_WINDOW (0.25 SECONDS)
+#define OVERMAP_IMPACT_FEEDBACK_HULL 2
+#define OVERMAP_IMPACT_FEEDBACK_HEAVY 3
+/// Effective impact strength of an unshielded heavy kinetic round.
+#define OVERMAP_IMPACT_HEAVY_STRENGTH 3
+/// Leave time for the camera to settle between heavy groups.
+#define OVERMAP_IMPACT_SHAKE_COOLDOWN (0.75 SECONDS)
 /// Speed multiplier for the physical projectile segment.
 #define OVERMAP_AUTOCANNON_LOCAL_SPEED 3
 /// Half angle of the mount, measured from its axis.

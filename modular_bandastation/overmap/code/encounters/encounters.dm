@@ -63,6 +63,7 @@
 	sensor_range = initial(sensor_range)
 	interference = 0
 	encounter_status = "Маршрут свободен"
+	var/cruise_risk = cruise_phase == OVERMAP_CRUISE_ACTIVE || (cruise_phase == OVERMAP_CRUISE_BRAKING && motion.speed > flight_speed_limit())
 	for(var/datum/overmap/zone/zone as anything in zones)
 		var/inside = zone.crosses(encounter_x, encounter_y, motion.sector_x, motion.sector_y)
 		if(!inside)
@@ -76,6 +77,8 @@
 			continue
 		if(zone.kind == "corona")
 			solar_heat(zone)
+			continue
+		if(cruise_risk)
 			continue
 		if(isnull(zone_timers[zone]))
 			zone_timers[zone] = world.time + 8 SECONDS

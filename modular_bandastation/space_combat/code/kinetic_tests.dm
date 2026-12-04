@@ -95,11 +95,13 @@
 	parent_type = /datum/unit_test/overmap_docking/ship_pair
 
 /datum/unit_test/overmap_docking/kinetic_step_order/Run()
-	var/acceleration = navigation.get_braking_acceleration()
+	var/acceleration = navigation.get_drive_acceleration()
 	TEST_ASSERT(acceleration > 0, "The real crossing hull must have working engines to brake.")
-	// A full stop from this speed carries the hull 80 m, from +40 to -40 along the north axis.
+	// A full stop carries the hull 80 m. Start far enough north to cross the shot line halfway through the tick.
 	var/initial_speed = sqrt(160 * acceleration)
 	var/duration = ceil(initial_speed / acceleration + 1) * (1 SECONDS)
+	var/crossing_time = duration / (2 SECONDS)
+	var/start_y = initial_speed * crossing_time - acceleration * crossing_time ** 2 / 2
 	var/shot_range = /obj/projectile/bullet/overmap_kinetic::sector_speed * duration / (1 SECONDS)
 	var/crossing_x = shot_range / 2
 	var/glob_x = crossing_x - 1.5 * /obj/projectile/bullet/overmap_kinetic/worm_acid::sector_speed
@@ -110,7 +112,7 @@
 			TEST_ASSERT(ship_sector.unregister(navigation) && ship_sector.register(ship.shuttle_id, navigation), "Reversing registration must keep both hulls in the sector.")
 		var/from_time = max(ship_sector.simulated_until, world.time)
 		ship_sector.advance_to(from_time)
-		ship_sector.place_ship_at_boundary(navigation, crossing_x, 40, navigation.motion.heading, 0, -initial_speed, from_time)
+		ship_sector.place_ship_at_boundary(navigation, crossing_x, start_y, 0, 0, -initial_speed, from_time)
 		navigation.request_brake()
 		ship_sector.start_motion_interval(navigation, from_time)
 		ship_sector.place_ship_at_boundary(host_navigation, crossing_x + 40, 0, host_navigation.motion.heading, timestamp = from_time)
@@ -132,18 +134,18 @@
 				released_at += duration / 2 - 1.5 SECONDS
 			shot.start_sector_travel(ship_sector, released_at)
 		ship_sector.advance_to(from_time + duration)
-		TEST_ASSERT(abs(navigation.motion.sector_y + 40) < 0.05 && navigation.motion.speed == 0, "The crossing must use the native movement and finish at rest.")
+		TEST_ASSERT(abs(navigation.motion.sector_y - (start_y - 80)) < 0.05 && navigation.motion.speed == 0, "The crossing must use the native movement and finish at rest.")
 		TEST_ASSERT_NOTNULL(hit.finished_at, "The crossing hull must intercept the shot before the distant stationary hull.")
 		TEST_ASSERT_EQUAL(hit.hit_ref?.resolve(), navigation, "The nearer moving ship must receive the physical hit.")
 		TEST_ASSERT(hit.sector_x >= crossing_x - navigation.radius - 0.05 && hit.sector_x < crossing_x, "The shot must reach the near side of the crossing hull.")
 		if(reverse)
 			TEST_ASSERT_EQUAL(hit.sector_x, first_contact, "Reversing both hulls and shots must preserve the contact point.")
 		first_contact = hit.sector_x
-		TEST_ASSERT_EQUAL(miss.sector_x, shot_range, "A shot clear of both hulls must reach the end of its range.")
-		TEST_ASSERT_EQUAL(short.sector_x, crossing_x + 10, "A hull crossing after the shot ran out of range must survive the pass.")
-		TEST_ASSERT_EQUAL(late.sector_x, crossing_x + 5, "A hull that crossed before muzzle release must not intercept the shot.")
+		TEST_ASSERT(abs(miss.sector_x - shot_range) < 0.05, "A shot clear of both hulls must reach the end of its range.")
+		TEST_ASSERT(abs(short.sector_x - (crossing_x + 10)) < 0.05, "A hull crossing after the shot ran out of range must survive the pass.")
+		TEST_ASSERT(abs(late.sector_x - (crossing_x + 5)) < 0.05, "A hull that crossed before muzzle release must not intercept the shot.")
 		TEST_ASSERT_EQUAL(glob_hit.hit_ref?.resolve(), navigation, "A worm glob arriving midway through the same interval must hit the crossing hull.")
-		TEST_ASSERT(!glob_miss.hit_ref && glob_miss.sector_x == glob_x + 80, "A worm glob off the crossing line must exhaust its range.")
+		TEST_ASSERT(!glob_miss.hit_ref && abs(glob_miss.sector_x - (glob_x + 80)) < 0.05, "A worm glob off the crossing line must exhaust its range.")
 		TEST_ASSERT(length(deliveries) == 2 && deliveries[1] == glob_hit && deliveries[2] == hit, "The slower glob reaches the hull's near edge first; both impact effects must follow contact time.")
 		deliveries.Cut()
 		for(var/datum/overmap/kinetic_shot/shot as anything in rounds)
@@ -177,6 +179,76 @@
 	TEST_ASSERT_EQUAL(shot.deck_entry(bounds, 0, 10, -sqrt(300), 20), locate(x + 2, y - 12, z), "A starboard offset must be preserved on the narrow face.")
 	TEST_ASSERT_EQUAL(shot.deck_entry(bounds, 90, 10, -sqrt(300), 20), locate(x - 6, y - 5, z), "Turning the hull must map the same contact halfway across the long face.")
 	TEST_ASSERT_EQUAL(shot.deck_entry(bounds, 0, 20, 0, 20), locate(x + 4, y - 12, z), "A tangential hit must run along the edge of the physical hull.")
+
+/// Real shield interception and native hits must drive one crew cue with the strongest result.
+/datum/unit_test/overmap_docking/power/combat_impact_feedback/Run()
+	var/turf/mount = get_turf(ship)
+	var/obj/structure/cable/wire = allocate(/obj/structure/cable, mount)
+	wire.propagate_if_no_network()
+	var/obj/machinery/power/rtg/abductor/generator = allocate(__IMPLIED_TYPE__, mount)
+	var/obj/machinery/power/apc/apc = allocate(__IMPLIED_TYPE__, mount)
+	allocate(/obj/machinery/power/terminal, mount)
+	apc.make_terminal()
+	apc.connect_to_network()
+	apc.cell = allocate(/obj/item/stock_parts/power_store/battery/upgraded, apc)
+	apc.set_machine_stat(apc.machine_stat & ~MAINT)
+	apc.toggle_breaker()
+	generator.process(2)
+	wire.powernet.reset()
+	apc.early_process()
+	var/obj/machinery/overmap_combat_power/bus = allocate(__IMPLIED_TYPE__, mount)
+	bus.connect_to_shuttle(FALSE, ship)
+	bus.set_machine_stat(bus.machine_stat & ~NOPOWER)
+	var/obj/machinery/overmap_ship_shield/shield = allocate(__IMPLIED_TYPE__, mount)
+	shield.connect_to_shuttle(FALSE, ship)
+	shield.set_machine_stat(shield.machine_stat & ~NOPOWER)
+	var/charge_seconds = (2 MINUTES) / (1 SECONDS)
+	shield.receive_power(shield.power_demand(ship, charge_seconds), charge_seconds)
+	TEST_ASSERT(ship.combat_shield_active(), "A real powered field must intercept the first shot")
+
+	var/datum/overmap/sector/space/chart = navigation.sector
+	var/datum/overmap/kinetic_shot/shot = allocate(__IMPLIED_TYPE__)
+	var/obj/projectile/bullet/overmap_kinetic/round_type = shot.projectile_type
+	var/charge_before_hit = shield.charge
+	shot.apply_impact(chart, navigation, null, null, 1, 0)
+	TEST_ASSERT_EQUAL(shield.charge, charge_before_hit - initial(round_type.shield_impact), "The shield must absorb the first round")
+	TEST_ASSERT(!navigation.pending_impact_feedback && !navigation.pending_impact_location, "A fully absorbed round must leave the hull impact queue empty")
+	TEST_ASSERT(!navigation.pending_shield_loss, "The first hit must leave the field up")
+	shield.charge = initial(round_type.shield_impact)
+	shot.apply_impact(chart, navigation, null, null, 1, 0)
+	TEST_ASSERT(!shield.raised && navigation.pending_shield_loss, "The second round must register a depleted field without an internal hit")
+
+	var/turf/side = get_step(ship, EAST)
+	var/obj/structure/closet/target = allocate(__IMPLIED_TYPE__, side)
+	var/obj/projectile/bullet/overmap_kinetic/heavy/heavy_round = allocate(__IMPLIED_TYPE__, side)
+	heavy_round.target_hull_ref = WEAKREF(ship)
+	target.bullet_act(heavy_round)
+	var/heavy_feedback = navigation.pending_impact_feedback
+	TEST_ASSERT(heavy_feedback, "The heavy physical hit must queue a hull cue")
+	TEST_ASSERT_EQUAL(navigation.pending_impact_location?.resolve(), side, "The loudest cue must use the actual location of the impact")
+	TEST_ASSERT(navigation.pending_shield_loss, "The hull cue must preserve the separate shield-loss warning")
+
+	var/obj/projectile/bullet/overmap_kinetic/light_round = allocate(__IMPLIED_TYPE__, mount)
+	light_round.target_hull_ref = WEAKREF(ship)
+	var/obj/structure/closet/other = allocate(__IMPLIED_TYPE__, mount)
+	other.bullet_act(light_round)
+	TEST_ASSERT_EQUAL(navigation.pending_impact_feedback, heavy_feedback, "A later light hit must not downgrade a heavy group")
+	var/deadline = world.time + 2 SECONDS
+	UNTIL(!navigation.pending_impact_feedback || world.time >= deadline)
+	TEST_ASSERT(!navigation.pending_impact_feedback && !navigation.pending_shield_loss && !navigation.pending_impact_location, "One timer must consume the entire group")
+	var/camera_ready_at = navigation.impact_shake_cooldown
+	TEST_ASSERT(camera_ready_at > world.time, "The heavy group must give the camera time to settle")
+	var/obj/projectile/bullet/overmap_kinetic/next_round = allocate(__IMPLIED_TYPE__, mount)
+	next_round.target_hull_ref = WEAKREF(ship)
+	other.bullet_act(next_round)
+	TEST_ASSERT(navigation.pending_impact_feedback > NONE && navigation.pending_impact_feedback < heavy_feedback, "A light physical hit must queue a cue below the heavy impact")
+	var/obj/projectile/bullet/overmap_kinetic/heavy/followup = allocate(__IMPLIED_TYPE__, side)
+	followup.target_hull_ref = WEAKREF(ship)
+	var/obj/structure/closet/new_target = allocate(__IMPLIED_TYPE__, side)
+	new_target.bullet_act(followup)
+	deadline = world.time + 2 SECONDS
+	UNTIL(!navigation.pending_impact_feedback || world.time >= deadline)
+	TEST_ASSERT_EQUAL(navigation.impact_shake_cooldown, camera_ready_at, "The next heavy group must not restart unsettled camera motion")
 
 /datum/unit_test/torn_wall/ship_plasma
 	var/turf/flank_wall

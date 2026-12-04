@@ -155,7 +155,9 @@
 	if(cloak_requested || world.time < ready_at || hardware_status() != "ready")
 		return FALSE
 	var/obj/docking_port/mobile/overmap_ship/hull = vessel_ref.resolve()
-	if(hull.get_navigation()?.quiet_running.phase)
+	var/datum/overmap/navigation/space/map = hull.get_navigation()
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = hull.fusion_core?.resolve()
+	if(map?.quiet_running.phase || map?.cruise_phase || map?.local_boost || core?.overdrive)
 		return FALSE
 	for(var/obj/machinery/computer/overmap_stealth/device as anything in hull.stealth_devices)
 		if(device.cloak_requested)

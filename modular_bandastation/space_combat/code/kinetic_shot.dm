@@ -75,7 +75,7 @@
 
 /** Launch only while the firing hull is in free flight. */
 /datum/overmap/navigation/space/proc/kinetic_flight_ready()
-	return kinetic_exposed() && !preparing && !ship_docking && !jump
+	return kinetic_exposed() && !preparing && !ship_docking && !jump && cruise_system_available(OVERMAP_CRUISE_WEAPONS)
 
 /** Distance from the fired-on chart origin to the start of a shell's sector path. */
 /datum/overmap/navigation/space/proc/kinetic_launch_offset()
@@ -240,6 +240,8 @@
 		var/absorbed = shield?.absorb(impact) || 0
 		if(absorbed)
 			sector.record_kinetic_impact(target, target.motion.sector_x + offset_x, target.motion.sector_y + offset_y, shielded = TRUE)
+			if(!shield.raised)
+				target.queue_impact_feedback(NONE, shield_lost = TRUE)
 		var/strength = 1 - absorbed / impact
 		if(strength > 0)
 			project_into_hull(target, offset_x, offset_y, strength)
@@ -404,6 +406,9 @@
 	return ..()
 
 /obj/projectile/bullet/overmap_kinetic/on_hit(atom/target, blocked = 0, pierce_hit)
+	var/datum/overmap/navigation/space/struck_ship
+	var/turf/impact_location
+	var/feedback
 	if(target_site_ref && !recorded_impact)
 		var/datum/overmap/site/space/docking_target/site = target_site_ref.resolve()
 		var/datum/overmap/sector/space/here = target_sector_ref?.resolve()
@@ -417,9 +422,14 @@
 			recorded_impact = TRUE
 			var/datum/overmap/sector/space/here = ship.sector
 			here.record_kinetic_impact(ship, ship.motion.sector_x + contact_offset_x, ship.motion.sector_y + contact_offset_y)
+			struck_ship = ship
+			impact_location = get_turf(target)
+			feedback = !isliving(target) && impact_strength * (1 - blocked / 100) >= OVERMAP_IMPACT_HEAVY_STRENGTH ? OVERMAP_IMPACT_FEEDBACK_HEAVY : OVERMAP_IMPACT_FEEDBACK_HULL
 	if(blocked < 100 && iswallturf(target) && !isindestructiblewall(target))
 		damage_wall(target)
-	return ..()
+	. = ..()
+	if(. == BULLET_ACT_HIT && !QDELETED(struck_ship))
+		struck_ship.queue_impact_feedback(feedback, impact_location)
 
 /// Apply the portion of the hull hit that made it through the target's shield.
 /obj/projectile/bullet/overmap_kinetic/proc/damage_wall(turf/closed/wall/wall)

@@ -159,7 +159,10 @@
 	if(shields == shield_share && systems == system_share && weapons == weapon_share)
 		return FALSE
 	var/obj/docking_port/mobile/overmap_ship/ship = vessel_ref?.resolve()
-	ship?.get_navigation()?.advance()
+	var/datum/overmap/navigation/space/navigation = ship?.get_navigation()
+	navigation?.advance()
+	if(navigation && !navigation.cruise_system_available(OVERMAP_CRUISE_POWER))
+		return FALSE
 	if(systems < system_share)
 		passive_radar_fraction = 0
 		active_radar_fraction = 0
@@ -209,14 +212,20 @@
 	var/shield_energy = min(bus_capacity * shield_share / 100, shield_demand)
 	var/engine_capacity = system_capacity - passive_energy - cloak_energy
 	// Compute demand before applying the previous grant, so recovery from a brownout cannot feed back on itself.
-	var/engine_rating = ship.delivered_engine_power(regulated = FALSE) * OVERMAP_COMBAT_ENGINE_UNIT_POWER * seconds_per_tick
+	var/engine_rating = ship.delivered_engine_power(regulated = FALSE, boost = map?.boost_thrust_available()) * OVERMAP_COMBAT_ENGINE_UNIT_POWER * seconds_per_tick
+	var/synchronizing = map?.cruise_phase == OVERMAP_CRUISE_PREPARING
+	if(synchronizing || map?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
+		engine_rating *= OVERMAP_CRUISE_POWER_GAIN
+	// Reserve the initial impulse during synchronization so it can use the previous tick's grant.
+	var/engine_load = synchronizing ? 1 : (map?.commanded_thrust() || 0)
 	var/engine_idle = engine_rating * OVERMAP_COMBAT_ENGINE_IDLE_LOAD
 	var/coast_load = map?.quiet_running.phase ? 0 : engine_idle
-	var/engine_demand = ship.engines_running ? max(coast_load, engine_rating * (map?.commanded_thrust() || 0)) : 0
+	var/engine_demand = ship.engines_running ? max(coast_load, engine_rating * engine_load) : 0
 	var/engine_energy = min(engine_capacity, engine_demand)
 	var/weapon_demand = 0
-	for(var/obj/machinery/overmap_autocannon/gun as anything in ship.ship_autocannons)
-		weapon_demand += gun.charge_demand(ship)
+	if(!map || map.cruise_system_available(OVERMAP_CRUISE_WEAPONS))
+		for(var/obj/machinery/overmap_autocannon/gun as anything in ship.ship_autocannons)
+			weapon_demand += gun.charge_demand(ship)
 	var/weapon_energy = min(bus_capacity * weapon_share / 100, weapon_demand)
 	var/requested = shield_energy + engine_energy + weapon_energy
 	// The field cannot use a grant below its upkeep. Leave that energy for the other circuits.
@@ -456,7 +465,7 @@
 		if("toggle_shield")
 			var/obj/docking_port/mobile/overmap_ship/ship = bus.vessel_ref?.resolve()
 			var/obj/machinery/overmap_ship_shield/shield = ship?.combat_shield_ref?.resolve()
-			if(!shield?.hardware_ready(ship))
+			if(!shield?.hardware_ready(ship) || !ship.get_navigation()?.cruise_system_available(OVERMAP_CRUISE_SHIELDS))
 				return FALSE
 			shield.enabled = !shield.enabled
 			if(!shield.enabled)

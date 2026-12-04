@@ -63,7 +63,7 @@
 	return !QDELETED(ship) && ship.navigation == navigation && !ship.registration_locked ? ship : null
 
 /// Reserve the ID and decks during preparation. Searches see the ship only after placement and validation succeed.
-/datum/controller/subsystem/overmap/proc/register_ship(obj/docking_port/mobile/overmap_ship/vessel, datum/overmap/sector/space/sector, datum/overmap/site/space/construction, turf/flight_position, defer_starting_dock = FALSE, datum/callback/place_ship, datum/callback/validate_ship, datum/callback/undo_placement)
+/datum/controller/subsystem/overmap/proc/register_ship(obj/docking_port/mobile/overmap_ship/vessel, datum/overmap/sector/space/sector, datum/overmap/site/space/construction, turf/flight_position, defer_starting_dock = FALSE, datum/callback/place_ship, datum/callback/validate_ship, datum/callback/undo_placement, allow_undocked_start = FALSE)
 	RETURN_TYPE(/datum/overmap/ship)
 	if(QDELETED(vessel) || QDELETED(sector) || vessel.width < 1 || vessel.height < 1 || !length(vessel.shuttle_areas))
 		return null
@@ -108,7 +108,7 @@
 		ship.navigation.flight_levels = levels
 		success = ship.prepare(sector, construction, flight_position, exterior)
 		if(success && !defer_starting_dock)
-			success = ship.navigation.place_starting_dock()
+			success = ship.navigation.place_starting_dock(allow_undocked_start)
 		if(success && place_ship)
 			success = place_ship.Invoke(vessel)
 		if(success && validate_ship)

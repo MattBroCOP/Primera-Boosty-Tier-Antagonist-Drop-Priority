@@ -29,7 +29,9 @@
 /datum/overmap/operation/jump/proc/on_dependency_deleted(datum/source)
 	SIGNAL_HANDLER
 	if(!QDELETED(leader) && leader.jump == src)
-		leader.stop("Блюспейс-прыжок отменён")
+		leader.advance()
+		if(!QDELETED(leader) && leader.jump == src)
+			leader.clear_flight_order("Блюспейс-прыжок отменён")
 	else
 		qdel(src)
 
@@ -63,7 +65,7 @@
 
 /** Only charted links between resident sectors can be used; a physical dock must first be released. */
 /datum/overmap/navigation/space/proc/can_jump(id, completing = FALSE, list/assembly, list/moving_sites)
-	if(quiet_running.phase)
+	if(quiet_running.phase || cruise_phase)
 		return FALSE
 	if(!istext(id))
 		return FALSE
@@ -91,8 +93,7 @@
 	advance()
 	if(!jump_ready(id))
 		return FALSE
-	command_course(requested_heading)
-	braking = FALSE
+	clear_flight_order("Зарядка блюспейс-привода")
 	arrival_pending = FALSE
 	preparing = TRUE
 	jump = new(src, SSovermap.get_sector(id))
@@ -115,6 +116,9 @@
 /** Reuse native shuttle audio, ripples and acceleration feedback on the current hull only. */
 /datum/overmap/operation/jump/proc/set_phase(next_phase)
 	if(QDELETED(src) || QDELETED(leader) || leader.jump != src || revision != leader.control_revision || !leader.is_operational() || next_phase <= phase)
+		return FALSE
+	leader.advance()
+	if(QDELETED(src) || QDELETED(leader) || leader.jump != src || revision != leader.control_revision)
 		return FALSE
 	phase = next_phase
 	switch(phase)
@@ -168,7 +172,7 @@
 	if(SSovermap.transfer_ships(src))
 		return TRUE
 	if(!QDELETED(leader) && leader.jump == src)
-		leader.stop("Блюспейс-прыжок отменён")
+		leader.clear_flight_order("Блюспейс-прыжок отменён")
 	return FALSE
 
 /// Only an initiator owns timers. A moored helm follows its physical carrier chain for telemetry.

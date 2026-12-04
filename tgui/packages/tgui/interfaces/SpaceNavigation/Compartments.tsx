@@ -1,6 +1,10 @@
 import { useState } from 'react';
 
-import { type Compartment, compartmentDamaged } from './types';
+import {
+  type Compartment,
+  compartmentDamaged,
+  type ThrusterMarker,
+} from './types';
 
 /** Compartment cell codes of the hull rows, by report index; matches `COMPARTMENT_CELL_CODES` on the server. */
 const CELL_CODES =
@@ -10,12 +14,13 @@ type Props = {
   rooms: Compartment[];
   /** Hull silhouette rows, north first: see `compartment_report()`. */
   hull: string[];
+  thrusters?: ThrusterMarker[];
 };
 
 type Run = { x: number; y: number; length: number; code: string };
 
 /** Hull silhouette coloured by compartment state; the server reads the state from the physical hull. */
-export function Compartments({ rooms, hull }: Props) {
+export function Compartments({ rooms, hull, thrusters }: Props) {
   const [hovered, setHovered] = useState<number | null>(null);
   const width = Math.max(0, ...hull.map((row) => row.length));
   const runs: Run[] = [];
@@ -120,6 +125,17 @@ export function Compartments({ rooms, hull }: Props) {
               </g>
             );
           })}
+          {thrusters?.map(({ x, y, status }) => (
+            <rect
+              key={`${x},${y}`}
+              x={x - 0.3}
+              y={y - 0.3}
+              width={1.6}
+              height={1.6}
+              className="SpaceNavigation__thruster-marker"
+              data-fault={status !== 'ready'}
+            />
+          ))}
         </svg>
       ) : (
         <p className="SpaceNavigation__help">Нет данных</p>

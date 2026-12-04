@@ -22,6 +22,10 @@
 	var/datum/sound_token/overmap_ship_interior/engine/jump_hum
 	/// Whether the drive is audibly lit.
 	var/running = FALSE
+	/// Whether a manual order is delivering thrust from the main drive.
+	var/manual_burn = FALSE
+	/// Whether the thrust layers use the cruise recording.
+	var/cruise_audio = FALSE
 	/// Smoothed idle level from 0 to 1.
 	var/idle_level = 0
 	/// Smoothed thrust level from 0 to 1; it also raises the pitch of both layers.
@@ -55,6 +59,8 @@
 	var/exterior_idle_sound = 'modular_bandastation/overmap/sound/engine/engine_exterior_idle.ogg'
 	/// Loop heard outside over the idle while the drive thrusts.
 	var/exterior_thrust_sound = 'modular_bandastation/overmap/sound/engine/engine_exterior_thrust.ogg'
+	/// Sustained thrust loop during cruise, inside and outside the hull.
+	var/cruise_thrust_sound = 'modular_bandastation/overmap/sound/engine/cruise_thrust.ogg'
 	/// Clip heard outside when the drive goes out.
 	var/exterior_stop_sound = 'modular_bandastation/overmap/sound/engine/engine_exterior_stop.ogg'
 
@@ -67,6 +73,14 @@
 	map = null
 	return ..()
 
+/** Give the crew an audible onset as soon as the first manual impulse is applied. */
+/datum/overmap/engine_sound/proc/set_manual_burn(active)
+	if(manual_burn == active)
+		return
+	manual_burn = active
+	if(active)
+		play_once('sound/machines/piston/piston_lower.ogg', interior_volume = 28)
+
 /**
  * Follow the drive state.
  *
@@ -77,16 +91,23 @@
 	var/obj/docking_port/mobile/overmap_ship/vessel = map.vessel
 	var/available = vessel.engines_running ? map.engine_fraction() : 0
 	var/lit = vessel.engines_running && available > 0
+	var/cruising = map.cruise_phase == OVERMAP_CRUISE_ACTIVE
+	if(cruising != cruise_audio)
+		cruise_audio = cruising
+		interior_thrust?.update_sound(cruising ? cruise_thrust_sound : interior_thrust_sound, start_playing = TRUE)
+		exterior_thrust?.update_sound(cruising ? cruise_thrust_sound : exterior_thrust_sound, start_playing = TRUE)
+		sent_thrust = -1
 	if(lit && !running)
 		running = TRUE
 		create_layers()
 		play_once(interior_start_sound, exterior_start_sound)
 	else if(!lit && running)
 		running = FALSE
+		set_manual_burn(FALSE)
 		play_once(interior_stop_sound, exterior_stop_sound)
 	// Idle rumble grows with the share of the drive that delivers.
 	var/idle_target = lit ? 0.4 + 0.6 * available : 0
-	var/thrust_target = lit ? map.commanded_thrust() * available : 0
+	var/thrust_target = lit ? max(cruising ? 0.35 : 0, map.commanded_thrust()) * available : 0
 	var/entry_target = map.entry_heat()
 	var/jump_target = map.current_jump()?.phase == HYPERSPACE_LAUNCH ? 1 : 0
 	var/step = OVERMAP_ENGINE_SOUND_GLIDE * seconds_per_tick
@@ -134,7 +155,7 @@
 		interior_idle = new(vessel, interior_idle_sound, map.radius * 2 + 2, 1, _repeating = TRUE)
 		created = TRUE
 	if(QDELETED(interior_thrust))
-		interior_thrust = new(vessel, interior_thrust_sound, map.radius * 2 + 2, 1, _repeating = TRUE)
+		interior_thrust = new(vessel, cruise_audio ? cruise_thrust_sound : interior_thrust_sound, map.radius * 2 + 2, 1, _repeating = TRUE)
 		created = TRUE
 	if(QDELETED(exterior_idle) || QDELETED(exterior_thrust))
 		var/obj/machinery/power/shuttle_engine/nozzle = nozzle()
@@ -143,7 +164,7 @@
 			exterior_idle = new(nozzle, exterior_idle_sound, range, 1, _falloff_distance = 5, _repeating = TRUE)
 			created = TRUE
 		if(nozzle && QDELETED(exterior_thrust))
-			exterior_thrust = new(nozzle, exterior_thrust_sound, range, 1, _falloff_distance = 5, _repeating = TRUE)
+			exterior_thrust = new(nozzle, cruise_audio ? cruise_thrust_sound : exterior_thrust_sound, range, 1, _falloff_distance = 5, _repeating = TRUE)
 			created = TRUE
 	if(created)
 		sent_idle = sent_thrust = -1
@@ -165,12 +186,12 @@
 	layer.set_volume(max(1, volume))
 
 /** Play a start or stop clip to the listeners of the matching layer. */
-/datum/overmap/engine_sound/proc/play_once(interior_clip, exterior_clip)
-	if(!QDELETED(interior_idle))
+/datum/overmap/engine_sound/proc/play_once(interior_clip, exterior_clip, interior_volume = 45)
+	if(interior_clip && !QDELETED(interior_idle))
 		for(var/mob/listener as anything in interior_idle.listeners)
 			if(!(interior_idle.listeners[listener] & SOUND_MUTE))
-				listener.playsound_local(get_turf(listener), interior_clip, 45, pressure_affected = FALSE, use_reverb = FALSE, volume_preference = /datum/preference/numeric/volume/sound_ship_ambience_volume)
-	if(!QDELETED(exterior_idle))
+				listener.playsound_local(get_turf(listener), interior_clip, interior_volume, pressure_affected = FALSE, use_reverb = FALSE, volume_preference = /datum/preference/numeric/volume/sound_ship_ambience_volume)
+	if(exterior_clip && !QDELETED(exterior_idle))
 		var/turf/source = get_turf(exterior_idle.source)
 		for(var/mob/listener as anything in exterior_idle.listeners)
 			if(!(exterior_idle.listeners[listener] & SOUND_MUTE))
@@ -188,6 +209,7 @@
 
 /** Cut the drive sound at once, with its stop clip when it was running; for a hull leaving processing. */
 /datum/overmap/engine_sound/proc/silence()
+	set_manual_burn(FALSE)
 	if(running)
 		running = FALSE
 		play_once(interior_stop_sound, exterior_stop_sound)
@@ -283,11 +305,18 @@
 			return FALSE
 	vessel.engines_running = enabled
 	if(!enabled)
-		command_course(requested_heading)
-		throttle = 0
-		braking = FALSE
-		maneuver_direction = NONE
-		helm_engaged = motion.speed > OVERMAP_NAV_STOPPED_SPEED
+		if(cruise_phase)
+			end_cruise("Маршевая тяга потеряна")
+		applied_main_throttle = 0
+		if(autopilot.is_active())
+			request_brake()
+		else if(braking)
+			automatic_throttle = 0
+		else if(stabilizing || (manual_ui && (throttle < 0 || maneuver_direction || yaw_order)))
+			throttle = min(0, throttle)
+			forward_thrust = 0
+		else
+			clear_flight_order(motion.speed || motion.angular_velocity ? "Дрейф: двигатели выключены" : "Двигатели выключены")
 	update_stealth_field()
 	refresh_engine_audio()
 	return TRUE
@@ -311,15 +340,18 @@
 		return min(limit, berth_operation.site?.landing ? 1 : 0.15)
 	if(!helm_engaged || docked)
 		return 0
-	return min(limit, max(abs(throttle) / 100, !!braking, !!maneuver_direction))
+	if(cruise_phase == OVERMAP_CRUISE_ACTIVE)
+		return overmap_speed_thrust(motion.velocity_x, motion.velocity_y, sin(motion.heading), cos(motion.heading), flight_speed_limit(cruising = TRUE))
+	if(braking || autopilot.is_active())
+		return automatic_throttle
+	return clamp(throttle / 100, 0, limit) * held_thrust_fraction(manual_forward_at)
 
 /** Show each firing nozzle's actual converter palette and fusion overdrive state. */
 /datum/overmap/navigation/space/proc/refresh_engine_exhaust()
 	var/thrust = vessel.engines_running ? commanded_thrust() * vessel.combat_engine_limit() : 0
-	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = vessel.fusion_core?.resolve()
+	var/boosted = applied_main_throttle > 0 && (cruise_phase == OVERMAP_CRUISE_ACTIVE || boost_thrust_available())
 	for(var/obj/machinery/power/shuttle_engine/engine as anything in vessel.engine_list)
 		var/obj/machinery/atmospherics/components/unary/ship_engine_heater/feed = engine.combustion_feed?.resolve()
-		var/boosted = reactor?.overdrive_active() && !reactor.is_electric && feed?.core?.resolve() == reactor
 		engine.set_exhaust(thrust ? thrust * vessel.engine_output(engine, regulated = FALSE) : 0, boosted, feed?.exhaust_gradient())
 
 /** Docking latch; a remote seam also has listeners on the destination level, physical docking needs only one emission. */

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Button, DraggableControl, Icon } from 'tgui-core/components';
+import { useCallback, useState } from 'react';
+import { Button, Icon } from 'tgui-core/components';
 
 import { useBackend } from '../../backend';
 import { Window } from '../../layouts';
@@ -8,12 +8,13 @@ import { BluespaceJump } from './BluespaceJump';
 import { Chart } from './Chart';
 import { Compartments } from './Compartments';
 import { Descent } from './Descent';
-import { ZoomKnob } from './DisplayArt';
+import { navigationZoomLevels, ZoomKnob } from './DisplayArt';
 import { Docking } from './Docking';
-import { AnalogDial, FuelGauges } from './Fuel';
+import { FuelGauges, ThrustDial } from './Fuel';
 import { Scanner } from './Scanner';
 import {
   contactName,
+  cruisePhaseLabels,
   distanceLabel,
   type NavigationData,
   radarStatusLabel,
@@ -24,6 +25,32 @@ import {
 import { useHelm } from './useHelm';
 
 const buttonRole = { role: 'button' };
+
+function DriveSwitch(props: {
+  label: string;
+  pressed: boolean;
+  disabled: boolean;
+  tooltip: string;
+  onClick: () => void;
+}) {
+  const { label, pressed, disabled, tooltip, onClick } = props;
+  return (
+    <div className="SpaceNavigation__mode-control">
+      <Button
+        className="SpaceNavigation__mode-switch"
+        aria-label={label}
+        aria-pressed={pressed}
+        disabled={disabled}
+        tooltip={tooltip}
+        onClick={onClick}
+      >
+        <span className="SpaceNavigation__rocker" aria-hidden="true" />
+      </Button>
+      <span className="SpaceNavigation__rocker-lamp" aria-hidden="true" />
+      <span aria-hidden="true">{label}</span>
+    </div>
+  );
+}
 
 export const SpaceNavigation = () => {
   const { data } = useBackend<NavigationData>();
@@ -43,7 +70,6 @@ export const SpaceNavigation = () => {
 function Navigation({ data }: { data: NavigationData }) {
   const { act } = useBackend();
   const helm = useHelm(data);
-  const throttleLimit = data.throttle_limit ?? 100;
   const [rangeGrid, setRangeGrid] = useState(0);
   const rangeLabel = [
     'Боевая сетка: выключена',
@@ -51,6 +77,16 @@ function Navigation({ data }: { data: NavigationData }) {
     'Боевая сетка: деления',
   ][rangeGrid];
   const [chartZoom, setChartZoom] = useState(1);
+  const zoomByStep = useCallback((step: number) => {
+    setChartZoom((zoom) => {
+      const levels: readonly number[] = navigationZoomLevels;
+      const index = Math.max(
+        0,
+        Math.min(levels.length - 1, levels.indexOf(zoom) + step),
+      );
+      return levels[index];
+    });
+  }, []);
   const [hoveredTarget, setHoveredTarget] = useState<string | null>(null);
   const [focusedContact, setFocusedContact] = useState<number | null>(null);
   const [panel, setPanel] = useState<'objects' | 'contacts' | 'scanner'>(
@@ -63,6 +99,22 @@ function Navigation({ data }: { data: NavigationData }) {
   const overviewPages = Math.ceil(overviewCount / overviewPageSize);
   const currentPage = Math.max(0, Math.min(overviewPage, overviewPages - 1));
   const overviewStart = currentPage * overviewPageSize;
+  const cruise = data.cruise;
+  const cruisePhase = cruise?.phase ?? 0;
+  const cruiseCanStop = cruisePhase === 1 || cruisePhase === 2;
+  const cruiseWarning = cruise?.impact
+    ? cruise.impact === 'meteors'
+      ? 'ВНИМАНИЕ: МЕТЕОРИТНЫЙ ПОТОК'
+      : 'ВНИМАНИЕ: СТОЛКНОВЕНИЕ С АСТЕРОИДОМ'
+    : cruise?.no_brake
+      ? 'ПОТЕРЯ ТЯГИ — ТОРМОЖЕНИЕ НЕВОЗМОЖНО'
+      : cruisePhase === 3
+        ? 'ВНИМАНИЕ: АВТОМАТИЧЕСКОЕ ТОРМОЖЕНИЕ'
+        : cruisePhase === 4
+          ? 'ПЕРЕЗАГРУЗКА КОРАБЕЛЬНЫХ СИСТЕМ'
+          : cruise?.critical_heat
+            ? 'ПЕРЕГРЕВ ЯДРА'
+            : undefined;
   const moored = !!(data.docked || data.coupled);
   const contact = data.ship_contacts.find(
     (record) => record.id === focusedContact,
@@ -146,29 +198,11 @@ function Navigation({ data }: { data: NavigationData }) {
   const distance = (value: number) => distanceLabel(value, data.au_scale);
   const speed = speedInLightSpeed(data.speed, data.au_scale);
   const speedScale = Math.max(10, Math.ceil(speed / 5) * 5);
-  const reverse =
-    data.vx * Math.sin((data.course * Math.PI) / 180) +
-      data.vy * Math.cos((data.course * Math.PI) / 180) <
-    -0.05;
-  const mode = data.approach
-    ? data.approach.scene === 'planet'
-      ? data.approach.departing
-        ? 'ВЗЛЁТ'
-        : 'ПОСАДКА'
-      : data.approach.departing
-        ? 'РАССТЫКОВКА'
-        : 'СТЫКОВКА'
-    : data.preparing
-      ? 'ПОДГОТОВКА'
-      : moored
-        ? data.landed
-          ? 'НА ПОВЕРХНОСТИ'
-          : 'ПРИСТЫКОВАН'
-        : data.autopilot
-          ? 'АВТОПИЛОТ'
-          : data.speed > 0.05
-            ? 'ПОЛЁТ'
-            : 'СТОП';
+  const courseRad = (data.course * Math.PI) / 180;
+  const forwardVelocity =
+    data.vx * Math.sin(courseRad) + data.vy * Math.cos(courseRad);
+  const rightVelocity =
+    data.vx * Math.cos(courseRad) - data.vy * Math.sin(courseRad);
   const inspectContact = (id: number, showScanner = true) => {
     act('interface_click');
     setFocusedContact(id);
@@ -194,17 +228,19 @@ function Navigation({ data }: { data: NavigationData }) {
           onChange={setChartZoom}
           disabled={!!data.approach}
         />
-        <Button
-          className="SpaceNavigation__utility-key"
-          aria-label={rangeLabel}
-          tooltip={data.weapon_range ? rangeLabel : 'Корабельных орудий нет'}
-          selected={!!rangeGrid && !!data.weapon_range}
-          aria-pressed={!!rangeGrid && !!data.weapon_range}
-          disabled={!data.weapon_range || !!data.approach}
-          onClick={() => setRangeGrid((mode) => (mode + 1) % 3)}
-        >
-          <Icon name="border-all" />
-        </Button>
+        <div className="SpaceNavigation__utility-group">
+          <Button
+            className="SpaceNavigation__utility-key"
+            aria-label={rangeLabel}
+            tooltip={data.weapon_range ? rangeLabel : 'Корабельных орудий нет'}
+            selected={!!rangeGrid && !!data.weapon_range}
+            aria-pressed={!!rangeGrid && !!data.weapon_range}
+            disabled={!data.weapon_range || !!data.approach}
+            onClick={() => setRangeGrid((mode) => (mode + 1) % 3)}
+          >
+            <Icon name="border-all" />
+          </Button>
+        </div>
       </header>
       <div className="SpaceNavigation__body">
         <div className="SpaceNavigation__left-bank">
@@ -331,7 +367,11 @@ function Navigation({ data }: { data: NavigationData }) {
             )}
           </aside>
           <div className="SpaceNavigation__hull-screen">
-            <Compartments rooms={data.compartments} hull={data.hull} />
+            <Compartments
+              rooms={data.compartments}
+              hull={data.hull}
+              thrusters={data.thrusters}
+            />
           </div>
         </div>
         <section className="SpaceNavigation__plot">
@@ -341,6 +381,13 @@ function Navigation({ data }: { data: NavigationData }) {
             <>
               <div className="SpaceNavigation__screen-label">
                 <span>ОРБИТАЛЬНАЯ НАВИГАЦИЯ</span>
+                {!!cruisePhase && (
+                  <span>
+                    {cruisePhaseLabels[cruisePhase]}
+                    {(cruisePhase === 1 || cruisePhase === 2) &&
+                      ` · ${Math.ceil(cruise?.phase_seconds ?? 0)} с`}
+                  </span>
+                )}
               </div>
               {data.approach?.scene === 'planet' ? (
                 <Descent approach={data.approach} />
@@ -359,11 +406,31 @@ function Navigation({ data }: { data: NavigationData }) {
                   focusedContact={focusedContact}
                   onContact={inspectContact}
                   onSite={selectSite}
+                  onZoomStep={zoomByStep}
                   onPad={(number) => act('landing_pad', { value: number })}
                 />
               )}
+              {cruiseWarning && (
+                <div
+                  className="SpaceNavigation__cruise-warning"
+                  role="status"
+                  aria-atomic="true"
+                >
+                  <strong>{cruiseWarning}</strong>
+                  {cruise?.impact_seconds != null ? (
+                    <span>До удара {cruise.impact_seconds} с</span>
+                  ) : cruisePhase === 4 ? (
+                    <span>Восстановлено {cruise?.reboot ?? 0} из 4</span>
+                  ) : cruise?.reason ? (
+                    <span>{cruise.reason}</span>
+                  ) : null}
+                  {!!cruise?.impact && !!cruise.no_brake && (
+                    <span>Потеря тяги. Торможение невозможно.</span>
+                  )}
+                </div>
+              )}
               <div className="SpaceNavigation__legend">
-                <span title="При сохранении текущей тяги и команды курса">
+                <span title="Прогноз по измеренной скорости или приказу автоматики">
                   <Icon name="location-arrow" /> +20 / 40 / 60 с
                 </span>
               </div>
@@ -401,20 +468,15 @@ function Navigation({ data }: { data: NavigationData }) {
             </Button>
             <Button
               className="SpaceNavigation__engine"
-              icon="fire"
-              selected={!!data.afterburner}
-              color={data.afterburner ? 'good' : undefined}
-              tooltip={
-                data.afterburner
-                  ? 'Выключить форсаж'
-                  : 'Форсаж: +50 % тяги, двойной расход трития, ядро греется'
-              }
-              aria-label="Форсаж"
-              aria-pressed={!!data.afterburner}
-              disabled={!data.can_afterburner}
-              onClick={() => act('afterburner')}
+              icon="compass"
+              selected={!!data.flight_assist}
+              tooltip="Ассистент полёта"
+              aria-label="Ассистент полёта"
+              aria-pressed={!!data.flight_assist}
+              disabled={cruisePhase === 2 || cruisePhase === 3}
+              onClick={() => act('flight_assist')}
             >
-              <span className="SpaceNavigation__key-label">ФОРСАЖ</span>
+              <span className="SpaceNavigation__key-label">FA</span>
             </Button>
 
             <Button
@@ -428,7 +490,7 @@ function Navigation({ data }: { data: NavigationData }) {
               onClick={() => act('scan')}
             >
               <Icon name="satellite-dish" />
-              <span className="SpaceNavigation__key-label">СОНАР</span>
+              <span className="SpaceNavigation__key-label">РАДАР</span>
               <span
                 role="status"
                 aria-label={radarStatusLabel(data.radar)}
@@ -463,13 +525,17 @@ function Navigation({ data }: { data: NavigationData }) {
             </div>
           )}
           <div className="SpaceNavigation__gauges">
-            <AnalogDial
-              label="СКОРОСТЬ (c)"
-              share={speed / speedScale}
-              scaleMax={speedScale}
-              majorDivisions={5}
-              ticksPerDivision={8}
-              readout={`${reverse ? '−' : ''}${speedLabel(data.speed, data.au_scale)}`}
+            <ThrustDial
+              label="Продольная тяга"
+              caption="ПРОД. ТЯГА"
+              value={data.forward_thrust ?? 0}
+              rating={data.afterburner ? 150 : 100}
+            />
+            <ThrustDial
+              label="Поперечная тяга"
+              caption="ПОПЕР. ТЯГА"
+              value={data.lateral_thrust ?? 0}
+              rating={data.afterburner && data.flight_assist ? 150 : 100}
             />
             {!!data.fuel && <FuelGauges gauges={data.fuel} />}
           </div>
@@ -487,6 +553,12 @@ function Navigation({ data }: { data: NavigationData }) {
               <dd>
                 {Math.round(data.course)}° / {Math.round(data.ordered_course)}°
               </dd>
+              <dt>ВРАЩЕНИЕ</dt>
+              <dd>
+                {data.angular_velocity == null
+                  ? '—'
+                  : `${data.angular_velocity.toFixed(1)} °/с`}
+              </dd>
               <dt>ДИСТ</dt>
               <dd>{data.selected ? distance(data.distance) : '—'}</dd>
               <dt>ТОРМ. ПУТЬ</dt>
@@ -499,66 +571,36 @@ function Navigation({ data }: { data: NavigationData }) {
           </div>
 
           <div className="SpaceNavigation__engraving">
-            <span>ТЯГА И МАНЁВРЫ</span>
+            <span>МАНЁВРЫ</span>
             <span>02</span>
           </div>
           <div className="SpaceNavigation__helm">
-            <div className="SpaceNavigation__throttle" aria-label="Рычаг тяги">
-              <span className="SpaceNavigation__throttle-label">ТЯГА</span>
-              <div className="SpaceNavigation__scale" aria-hidden="true">
-                {['+100', '+50', '0', '−50', '−100'].map((mark) => (
-                  <span key={mark}>{mark}</span>
-                ))}
+            <div
+              className="SpaceNavigation__thrust-gauges"
+              role="group"
+              aria-label="Скорость по осям"
+            >
+              <div className="SpaceNavigation__axis-label" aria-hidden="true">
+                СКОР. ПО ОСЯМ
               </div>
-              <DraggableControl
-                value={data.throttle}
-                minValue={-throttleLimit}
-                maxValue={throttleLimit}
-                step={5}
-                stepPixelSize={3.5}
-                dragMatrix={[0, -1]}
-                updateRate={150}
-                tickWhileDragging
-                disabled={helm.blocked}
-                unit="%"
-                onChange={(_, value) => helm.setThrottle(value)}
-              >
-                {({ displayValue, handleDragStart, inputElement }) => (
-                  <>
-                    <div
-                      className="SpaceNavigation__lever"
-                      role="slider"
-                      tabIndex={helm.blocked ? -1 : 0}
-                      aria-label="Тяга, проценты"
-                      aria-valuemin={-throttleLimit}
-                      aria-valuemax={throttleLimit}
-                      aria-valuenow={displayValue}
-                      aria-disabled={helm.blocked}
-                      style={{ top: `${12 + (100 - displayValue) * 0.7}px` }}
-                      onMouseDown={handleDragStart}
-                      onKeyDown={(event) => {
-                        if (helm.blocked) return;
-                        if (
-                          ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(
-                            event.key,
-                          )
-                        ) {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          if (event.key === 'Home') helm.setThrottle(0);
-                          else if (event.key === 'End') helm.setThrottle(100);
-                          else
-                            helm.changeThrottle(
-                              event.key === 'ArrowUp' ? 5 : -5,
-                            );
-                        }
-                      }}
-                    />
-                    {inputElement}
-                    <output>{displayValue}%</output>
-                  </>
-                )}
-              </DraggableControl>
+              <VelocityGauge
+                value={forwardVelocity}
+                scale={data.au_scale}
+                scaleMax={speedScale}
+                label="Продольная скорость"
+                caption="ПРОД."
+                positive={['↑', 'Вперёд']}
+                negative={['↓', 'Назад']}
+              />
+              <VelocityGauge
+                value={rightVelocity}
+                scale={data.au_scale}
+                scaleMax={speedScale}
+                label="Поперечная скорость"
+                caption="ПОПЕР."
+                positive={['→', 'Вправо']}
+                negative={['←', 'Влево']}
+              />
             </div>
             <div className="SpaceNavigation__helm-buttons">
               <div
@@ -567,68 +609,76 @@ function Navigation({ data }: { data: NavigationData }) {
                 aria-label="Управление кораблём"
               >
                 <Button
-                  disabled={helm.blocked}
-                  tooltip="Рыскание влево"
-                  onClick={() => act('turn', { value: -15 })}
+                  {...helm.hold('yawLeft')}
+                  disabled={helm.manualBlocked}
+                  tooltip="Рыскание влево · Q"
+                  selected={data.yaw === -1}
                   aria-label="Рыскание влево"
                 >
                   <Icon name="rotate-left" />
                 </Button>
                 <Button
-                  disabled={helm.blocked}
-                  tooltip="Увеличить тягу"
-                  onClick={() => helm.changeThrottle(5, true)}
-                  aria-label="Увеличить тягу"
+                  {...helm.hold('forward')}
+                  disabled={helm.manualBlocked || !data.engines_running}
+                  tooltip="Тяга вперёд · W / ↑"
+                  selected={data.throttle > 0}
+                  aria-label="Тяга вперёд"
                 >
                   <Icon name="arrow-up" />
                 </Button>
                 <Button
-                  disabled={helm.blocked}
-                  tooltip="Рыскание вправо"
-                  onClick={() => act('turn', { value: 15 })}
+                  {...helm.hold('yawRight')}
+                  disabled={helm.manualBlocked}
+                  tooltip="Рыскание вправо · E"
+                  selected={data.yaw === 1}
                   aria-label="Рыскание вправо"
                 >
                   <Icon name="rotate-right" />
                 </Button>
                 <Button
-                  disabled={helm.lateralBlocked}
-                  tooltip="Боковая тяга влево: удерживать"
+                  {...helm.hold('left')}
+                  disabled={helm.manualBlocked}
+                  tooltip={
+                    data.flight_assist
+                      ? 'Рыскание влево · A / ←'
+                      : 'Боковая тяга влево · A / ←'
+                  }
                   selected={data.maneuver_direction === 8}
-                  onMouseDown={(event) => {
-                    if (event.button === 0) helm.hold('left');
-                  }}
-                  aria-label="Боковая тяга влево"
-                  onClick={(event) => {
-                    if (event.detail === 0)
-                      act('maneuver', {
-                        value: data.maneuver_direction === 8 ? 0 : 8,
-                      });
-                  }}
+                  aria-label={
+                    data.flight_assist ? 'Поворот влево' : 'Боковая тяга влево'
+                  }
                 >
                   <Icon name="arrow-left" />
                 </Button>
                 <Button
-                  disabled={helm.blocked}
-                  tooltip="Уменьшить тягу"
-                  onClick={() => helm.changeThrottle(-5, true)}
-                  aria-label="Уменьшить тягу"
+                  {...helm.hold('reverse')}
+                  disabled={helm.manualBlocked}
+                  tooltip={
+                    data.flight_assist
+                      ? 'Торможение · S / ↓'
+                      : 'Тяга назад · S / ↓'
+                  }
+                  selected={data.throttle < 0}
+                  aria-label={
+                    data.flight_assist ? 'Торможение удержанием' : 'Тяга назад'
+                  }
                 >
                   <Icon name="arrow-down" />
                 </Button>
                 <Button
-                  disabled={helm.lateralBlocked}
-                  tooltip="Боковая тяга вправо: удерживать"
+                  {...helm.hold('right')}
+                  disabled={helm.manualBlocked}
+                  tooltip={
+                    data.flight_assist
+                      ? 'Рыскание вправо · D / →'
+                      : 'Боковая тяга вправо · D / →'
+                  }
                   selected={data.maneuver_direction === 4}
-                  onMouseDown={(event) => {
-                    if (event.button === 0) helm.hold('right');
-                  }}
-                  aria-label="Боковая тяга вправо"
-                  onClick={(event) => {
-                    if (event.detail === 0)
-                      act('maneuver', {
-                        value: data.maneuver_direction === 4 ? 0 : 4,
-                      });
-                  }}
+                  aria-label={
+                    data.flight_assist
+                      ? 'Поворот вправо'
+                      : 'Боковая тяга вправо'
+                  }
                 >
                   <Icon name="arrow-right" />
                 </Button>
@@ -640,8 +690,7 @@ function Navigation({ data }: { data: NavigationData }) {
                   data.planning ||
                   !data.selected ||
                   data.selected === data.docked ||
-                  data.engines <= 0 ||
-                  data.throttle <= 0
+                  data.engines <= 0
                 }
                 className="SpaceNavigation__auto"
                 icon="route"
@@ -662,163 +711,215 @@ function Navigation({ data }: { data: NavigationData }) {
                     data.can_cancel_jump ? 'Отменить прыжок' : 'Торможение'
                   }
                   disabled={helm.stopBlocked}
-                  onClick={() => act('stop')}
+                  onClick={helm.brake}
                 >
                   <span className="SpaceNavigation__key-label">ТОРМОЗ</span>
                 </Button>
                 <Button
-                  className="SpaceNavigation__emergency"
-                  icon="triangle-exclamation"
-                  tooltip="Аварийное торможение маневровыми двигателями: работает без основных двигателей, нужно питание корабля"
-                  aria-label="Аварийное торможение"
-                  selected={!!data.emergency_braking}
+                  className="SpaceNavigation__stabilize"
+                  {...buttonRole}
+                  tooltip="Погасить вращение маневровыми соплами"
+                  aria-label="Гашение вращения"
+                  aria-pressed={!!data.stabilizing}
+                  selected={!!data.stabilizing}
                   disabled={
-                    !data.ship_power ||
-                    moored ||
-                    data.relocating ||
-                    data.speed <= 0.05
+                    helm.manualBlocked || moored || !data.angular_velocity
                   }
-                  onClick={() => act('emergency_brake')}
+                  onClick={() => act('stabilize')}
                 >
-                  <span className="SpaceNavigation__key-label">АВАР.</span>
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 9a8 8 0 1 0 0 6m0-10v4h-4M9 10v4m4-4v4" />
+                  </svg>
+                  <span className="SpaceNavigation__key-label">СТАБ.</span>
                 </Button>
               </div>
             </div>
           </div>
 
-          <div
-            className="SpaceNavigation__dock-bank"
-            role="group"
-            aria-label="Стыковочные операции"
-          >
-            <div className="SpaceNavigation__dock-plate-label">
-              СТЫКОВОЧНЫЕ ОПЕРАЦИИ
-            </div>
-            <section className="SpaceNavigation__docking" aria-label="Стыковка">
-              <Button
-                fluid
-                aria-label={dockTooltip}
-                tooltip={dockTooltip}
-                disabled={dockDisabled}
-                selected={!!clearanceStatus}
-                onClick={() => act(dockAction, { value: dockValue })}
-              >
-                <Icon name="right-to-bracket" />
-                <span className="SpaceNavigation__key-label">СТЫК</span>
-              </Button>
-              <Button
-                fluid
-                aria-label="Отстыковка или взлёт"
-                tooltip={data.landed ? 'Взлёт' : 'Отстыковка'}
-                disabled={
-                  !moored ||
-                  !!data.boarding_connected ||
-                  !data.engines_running ||
-                  data.preparing ||
-                  data.relocating ||
-                  data.engines <= 0
-                }
-                onClick={() => act('depart')}
-              >
-                <Icon name="right-from-bracket" />
-                <span className="SpaceNavigation__key-label">ОТСТЫК</span>
-              </Button>
-              <Button
-                className="SpaceNavigation__boarding-key"
-                aria-label={boardingLabel}
-                disabled={
-                  !!boarding?.incoming ||
-                  (data.boarding_connected
-                    ? !(releasing
-                        ? data.can_cancel_release
-                        : data.boarding_release_ready)
-                    : !boarding &&
-                      !(siteBoarding
-                        ? data.can_board_site
-                        : shipContact &&
-                          data.boardable_contacts?.includes(shipContact.id)))
-                }
-                tooltip={
-                  data.boarding_connected
-                    ? releasing
-                      ? 'Отменить подготовку можно с мостика, который её начал'
-                      : 'Для размыкания удерживайте тягу 90 секунд'
-                    : boarding
-                      ? boardingLabel
-                      : siteBoarding
-                        ? 'Подойдите к свободному причалу со скоростью до 1 км/с. Активный запрос на стыковку нужно отменить.'
-                        : 'Подойдите на дистанцию стыковки. Скорость обоих бортов должна быть не выше 1 км/с'
-                }
-                onClick={() => {
-                  if (data.boarding_connected) {
-                    act(
-                      releasing
-                        ? 'cancel_boarding_release'
-                        : 'release_boarding',
-                    );
-                  } else if (boarding) {
-                    act('cancel_boarding');
-                  } else if (shipContact) {
-                    act('board_ship', { value: shipContact.id });
-                  } else if (siteBoarding) {
-                    act('board_site', { value: data.selected });
-                  }
-                }}
-              >
-                <Icon name={data.boarding_connected ? 'link-slash' : 'link'} />
-              </Button>
-            </section>
+          <div className="SpaceNavigation__lower-controls">
             <div
-              className="SpaceNavigation__request"
+              className="SpaceNavigation__dock-bank"
               role="group"
-              aria-label="Входящий запрос стыковки"
+              aria-label="Стыковочные операции"
             >
-              <Button
-                fluid
-                tooltip={
-                  data.docking_request
-                    ? `Принять запрос К${data.docking_request.contact ?? '?'}`
-                    : 'Нет запроса'
-                }
-                aria-label="Принять запрос стыковки"
-                disabled={!data.docking_request || !data.can_request_ship_dock}
-                onClick={() =>
-                  act('accept_ship_dock', {
-                    value: data.docking_request?.token,
-                  })
-                }
+              <div className="SpaceNavigation__dock-plate-label">
+                СТЫКОВОЧНЫЕ ОПЕРАЦИИ
+              </div>
+              <section
+                className="SpaceNavigation__docking"
+                aria-label="Стыковка"
               >
-                <Icon name="check" />
-              </Button>
-              <Button
-                fluid
-                aria-label={
-                  data.docking_request
-                    ? 'Отклонить запрос стыковки'
-                    : 'Отменить запрос на стыковку'
+                <Button
+                  fluid
+                  aria-label={dockTooltip}
+                  tooltip={dockTooltip}
+                  disabled={dockDisabled}
+                  selected={!!clearanceStatus}
+                  onClick={() => act(dockAction, { value: dockValue })}
+                >
+                  <Icon name="right-to-bracket" />
+                  <span className="SpaceNavigation__key-label">СТЫК</span>
+                </Button>
+                <Button
+                  fluid
+                  aria-label="Отстыковка или взлёт"
+                  tooltip={data.landed ? 'Взлёт' : 'Отстыковка'}
+                  disabled={
+                    !moored ||
+                    !!data.boarding_connected ||
+                    !data.engines_running ||
+                    data.preparing ||
+                    data.relocating ||
+                    data.engines <= 0
+                  }
+                  onClick={() => act('depart')}
+                >
+                  <Icon name="right-from-bracket" />
+                  <span className="SpaceNavigation__key-label">ОТСТЫК</span>
+                </Button>
+                <Button
+                  className="SpaceNavigation__boarding-key"
+                  aria-label={boardingLabel}
+                  disabled={
+                    !!boarding?.incoming ||
+                    (data.boarding_connected
+                      ? !(releasing
+                          ? data.can_cancel_release
+                          : data.boarding_release_ready)
+                      : !boarding &&
+                        !(siteBoarding
+                          ? data.can_board_site
+                          : shipContact &&
+                            data.boardable_contacts?.includes(shipContact.id)))
+                  }
+                  tooltip={
+                    data.boarding_connected
+                      ? releasing
+                        ? 'Отменить подготовку можно с мостика, который её начал'
+                        : 'Для размыкания удерживайте тягу 90 секунд'
+                      : boarding
+                        ? boardingLabel
+                        : siteBoarding
+                          ? 'Подойдите к свободному причалу со скоростью до 1 км/с. Активный запрос на стыковку нужно отменить.'
+                          : 'Подойдите на дистанцию стыковки. Скорость обоих бортов должна быть не выше 1 км/с'
+                  }
+                  onClick={() => {
+                    if (data.boarding_connected) {
+                      act(
+                        releasing
+                          ? 'cancel_boarding_release'
+                          : 'release_boarding',
+                      );
+                    } else if (boarding) {
+                      act('cancel_boarding');
+                    } else if (shipContact) {
+                      act('board_ship', { value: shipContact.id });
+                    } else if (siteBoarding) {
+                      act('board_site', { value: data.selected });
+                    }
+                  }}
+                >
+                  <Icon
+                    name={data.boarding_connected ? 'link-slash' : 'link'}
+                  />
+                </Button>
+              </section>
+              <div
+                className="SpaceNavigation__request"
+                role="group"
+                aria-label="Входящий запрос стыковки"
+              >
+                <Button
+                  fluid
+                  tooltip={
+                    data.docking_request
+                      ? `Принять запрос К${data.docking_request.contact ?? '?'}`
+                      : 'Нет запроса'
+                  }
+                  aria-label="Принять запрос стыковки"
+                  disabled={
+                    !data.docking_request || !data.can_request_ship_dock
+                  }
+                  onClick={() =>
+                    act('accept_ship_dock', {
+                      value: data.docking_request?.token,
+                    })
+                  }
+                >
+                  <Icon name="check" />
+                </Button>
+                <Button
+                  fluid
+                  aria-label={
+                    data.docking_request
+                      ? 'Отклонить запрос стыковки'
+                      : 'Отменить запрос на стыковку'
+                  }
+                  tooltip={
+                    data.docking_request
+                      ? 'Отклонить запрос стыковки'
+                      : 'Отменить запрос или разрешение на стыковку'
+                  }
+                  disabled={!data.docking_request && !stationDocking?.canCancel}
+                  onClick={() =>
+                    data.docking_request
+                      ? act('decline_ship_dock', {
+                          value: data.docking_request.token,
+                        })
+                      : act('cancel_station_dock', { value: data.selected })
+                  }
+                >
+                  <Icon name="xmark" />
+                </Button>
+              </div>
+            </div>
+            <div
+              className="SpaceNavigation__mode-bank"
+              role="group"
+              aria-label="Режимы тяги"
+            >
+              <DriveSwitch
+                label="Круиз"
+                pressed={cruiseCanStop}
+                disabled={
+                  !cruise ||
+                  (!cruiseCanStop && (!!cruisePhase || !!cruise.blocked))
                 }
                 tooltip={
-                  data.docking_request
-                    ? 'Отклонить запрос стыковки'
-                    : 'Отменить запрос или разрешение на стыковку'
+                  cruiseCanStop
+                    ? 'Выйти из крейсерского режима'
+                    : cruise?.blocked ||
+                      cruise?.reason ||
+                      'Включить крейсерский ход'
                 }
-                disabled={!data.docking_request && !stationDocking?.canCancel}
-                onClick={() =>
-                  data.docking_request
-                    ? act('decline_ship_dock', {
-                        value: data.docking_request.token,
-                      })
-                    : act('cancel_station_dock', { value: data.selected })
+                onClick={() => act('cruise')}
+              />
+              <DriveSwitch
+                label="Форсаж"
+                pressed={!!data.afterburner}
+                disabled={!data.can_afterburner}
+                tooltip={
+                  data.afterburner
+                    ? 'Выключить форсаж'
+                    : 'Повышает тягу при удержании W. Без тяги корабль движется по инерции'
                 }
-              >
-                <Icon name="xmark" />
-              </Button>
+                onClick={() => act('afterburner')}
+              />
             </div>
           </div>
         </aside>
-      </div>
-      <div className="SpaceNavigation__status-bank">
         <footer
+          className="SpaceNavigation__status"
           role="status"
           title={boardingStatus || clearanceStatus || data.status}
           data-boarding={!!boarding}
@@ -843,9 +944,13 @@ function Navigation({ data }: { data: NavigationData }) {
           {data.own_stealth && (
             <span title={stealthStatusLabel(data.own_stealth)}>
               <Icon
-                name={data.own_stealth.status === 'masked' ? 'eye-slash' : 'eye'}
+                name={
+                  data.own_stealth.status === 'masked' ? 'eye-slash' : 'eye'
+                }
               />{' '}
-              <span aria-label={stealthStatusLabel(data.own_stealth)}>Стелс</span>
+              <span aria-label={stealthStatusLabel(data.own_stealth)}>
+                Стелс
+              </span>
             </span>
           )}
           {data.own_signature && (
@@ -856,20 +961,76 @@ function Navigation({ data }: { data: NavigationData }) {
             </span>
           )}
         </footer>
-        <div
-          className="SpaceNavigation__mode-screen"
-          role="status"
-          aria-label="Состояние полёта"
-        >
-          <strong>{mode}</strong>
-          <span>
-            ТЯГА <b>{data.throttle}%</b>
-            {throttleLimit < 100 && (
-              <span> · ДО {Math.floor(throttleLimit)}%</span>
-            )}
-          </span>
-        </div>
       </div>
     </main>
+  );
+}
+
+function VelocityGauge({
+  value,
+  scale,
+  scaleMax,
+  label,
+  caption,
+  positive,
+  negative,
+}: {
+  value: number;
+  scale: number;
+  scaleMax: number;
+  label: string;
+  caption: string;
+  positive: [string, string];
+  negative: [string, string];
+}) {
+  const lightSpeed = Math.sign(value) * speedInLightSpeed(value, scale);
+  const magnitude = Math.abs(lightSpeed);
+  const share = Math.min(1, magnitude / scaleMax);
+  const sign = value > 0 ? '+' : value < 0 ? '−' : '';
+  const reading = speedLabel(value, scale);
+  const [digits, unit] = reading.split(' ');
+  const displayValue =
+    magnitude >= 10000
+      ? magnitude.toExponential(1).replace('e+', 'e')
+      : magnitude >= 100
+        ? magnitude.toFixed(0)
+        : digits;
+  const direction = value > 0 ? positive[1] : value < 0 ? negative[1] : '';
+  const description = `${sign}${reading} ${direction}`.trim();
+  return (
+    <figure
+      className="SpaceNavigation__thrust-gauge"
+      role="meter"
+      aria-label={label}
+      aria-valuemin={-scaleMax}
+      aria-valuemax={scaleMax}
+      aria-valuenow={lightSpeed}
+      aria-valuetext={description}
+      title={`${label} · ${description}`}
+    >
+      <figcaption>{caption}</figcaption>
+      <span className="direction" aria-hidden="true" title={positive[1]}>
+        {positive[0]}
+      </span>
+      <span className="face" aria-hidden="true">
+        <span className="ticks" />
+        {value !== 0 && (
+          <span
+            className={value > 0 ? 'fill positive' : 'fill negative'}
+            style={{ height: `${share * 50}%` }}
+          />
+        )}
+      </span>
+      <span className="direction" aria-hidden="true" title={negative[1]}>
+        {negative[0]}
+      </span>
+      <output aria-hidden="true">
+        <span>
+          {sign}
+          {displayValue}
+        </span>
+        <span>{unit}</span>
+      </output>
+    </figure>
   );
 }

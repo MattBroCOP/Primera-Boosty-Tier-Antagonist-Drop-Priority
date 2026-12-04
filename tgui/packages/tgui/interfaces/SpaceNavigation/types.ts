@@ -67,6 +67,7 @@ export type Contact = Position & {
   age: number;
   mode: string;
   trackable?: BooleanLike;
+  stale?: BooleanLike;
   vx?: number;
   vy?: number;
   outline?: HullOutline | null;
@@ -168,7 +169,39 @@ export type LandingPad = {
   chosen: BooleanLike;
 };
 
+export type ThrusterMarker = {
+  x: number;
+  y: number;
+  status: 'ready' | 'unpowered' | 'maintenance' | 'broken' | 'missing';
+};
+
+export type CruiseTelemetry = {
+  phase: 0 | 1 | 2 | 3 | 4;
+  reason: string | null;
+  blocked: string | null;
+  phase_seconds: number;
+  progress: number;
+  reboot: number;
+  no_brake: BooleanLike;
+  controller_ready: BooleanLike;
+  safeties: BooleanLike;
+  critical_heat?: BooleanLike;
+  impact: 'asteroids' | 'meteors' | null;
+  impact_seconds: number | null;
+};
+
+export const cruisePhaseLabels = [
+  'Штатный ход',
+  'Подготовка круиза',
+  'Крейсерский ход',
+  'Принудительное торможение',
+  'Перезагрузка корабельных систем',
+] as const;
+
 export type NavigationData = Position & {
+  cruise?: CruiseTelemetry;
+  flight_assist?: BooleanLike;
+  thrusters?: ThrusterMarker[];
   board?: {
     jumps: { id: string; name: string; available: BooleanLike }[];
     transponder: { callsign: string | null; enabled: BooleanLike } | null;
@@ -193,15 +226,20 @@ export type NavigationData = Position & {
   trajectory: (Position & { seconds: number })[];
   course: number;
   ordered_course: number;
+  angular_velocity?: number;
   speed: number;
-  /** Full scale of the speedometer, shared by every hull. */
+  /** Held longitudinal order, distinct from the applied thrust. */
   throttle: number;
   throttle_limit?: number;
+  forward_thrust?: number;
+  lateral_thrust?: number;
   maneuver_direction: number;
+  /** Manual yaw order: -1 counter-clockwise (Q), 1 clockwise (E), 0 none. */
+  yaw?: number;
   braking: BooleanLike;
   braking_distance: number | null;
-  /** Powered emergency manoeuvring thrusters are braking. */
-  emergency_braking: BooleanLike;
+  /** Powered manoeuvring thrusters are damping hull rotation. */
+  stabilizing?: BooleanLike;
   /** Any compartment has equipment power. */
   ship_power: BooleanLike;
   engines: number;

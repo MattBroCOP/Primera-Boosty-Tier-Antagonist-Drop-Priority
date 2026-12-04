@@ -394,13 +394,13 @@
 	planet.failed = TRUE
 	TEST_ASSERT_NULL(navigation.parallax_planet(), "A failed destination must not leave an orbital image")
 	planet.failed = FALSE
-	navigation.sector.set_ship_velocity(navigation, 1, 0)
+	navigation.sector.place_ship(navigation, navigation.motion.sector_x, navigation.motion.sector_y, 0, 1, 0)
 	navigation.update_parallax()
 	TEST_ASSERT_EQUAL(ship.get_docked(), navigation.flight_berth, "The real hull must be at its flight berth for an orbital view")
 	TEST_ASSERT_EQUAL(navigation.planet_hover?.site, planet, "The ship must show the nearby world to viewers aboard")
 	TEST_ASSERT_NULL(hull_area.space_parallax_planet, "The orbital scene must not be duplicated by a fixed background planet")
 	TEST_ASSERT_EQUAL(hull_area.parallax_movedir, NONE, "The orbital view keeps the camera's native stars still")
-	TEST_ASSERT_EQUAL(navigation.parallax_direction, ship.preferred_direction, "Suppressing camera scroll must preserve the direction of physical drift")
+	TEST_ASSERT_EQUAL(navigation.exterior_motion_direction, EAST, "Suppressing camera scroll must preserve eastward drift in the north-facing grid")
 	TEST_ASSERT_EQUAL(navigation.parallax_background(), /atom/movable/screen/parallax_layer/layer_3, "An orbital world must not replace the native star field")
 	var/datum/overmap/site/space/planet/frozen/ice = allocate(/datum/overmap/site/space/planet/frozen)
 	ice.id = "unit_test_ice"
@@ -445,5 +445,5 @@
 	planet.sector_x = navigation.motion.sector_x + 500
 	navigation.update_parallax()
 	TEST_ASSERT_NULL(navigation.planet_hover, "Leaving orbital range must retire the crew's orbital view")
-	TEST_ASSERT_EQUAL(hull_area.parallax_movedir, ship.preferred_direction, "Outside the orbital view the native stars must scroll again")
+	TEST_ASSERT_NOTNULL(hull_area.space_flight_parallax?.resolve(), "Leaving the orbital view must restore the free-flight stars")
 	TEST_ASSERT_NULL(exterior.space_parallax_planet, "The empty flight level must clear the same orbital profile")

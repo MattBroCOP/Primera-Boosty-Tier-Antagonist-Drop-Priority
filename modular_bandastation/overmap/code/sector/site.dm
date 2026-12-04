@@ -197,6 +197,8 @@
 	. = list()
 	for(var/list/record as anything in records)
 		var/datum/overmap/site/space/site = sites[record["id"]]
+		if((site.host || istype(site, /datum/overmap/site/space/distress)) && !cruise_system_available(OVERMAP_CRUISE_RADAR))
+			continue
 		var/is_docking_target = istype(site, /datum/overmap/site/space/docking_target)
 		if((helm && site.docking_target) || (!helm && is_docking_target) || site.pad_parent)
 			continue

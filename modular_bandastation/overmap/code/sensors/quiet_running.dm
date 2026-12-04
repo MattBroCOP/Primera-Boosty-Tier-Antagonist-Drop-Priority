@@ -57,7 +57,7 @@
 		return FALSE
 	navigation.advance()
 	if(enabled)
-		if(phase || !can_run_quiet())
+		if(phase || navigation.cruise_phase || !can_run_quiet())
 			return FALSE
 		phase = "entering"
 		deadline = world.time + OVERMAP_QUIET_ENTRY_TIME
@@ -67,6 +67,7 @@
 		var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
 		if(core?.overdrive)
 			core.toggle_overdrive()
+		navigation.local_boost = FALSE
 		var/obj/machinery/overmap_ship_shield/shield = vessel.combat_shield_ref?.resolve()
 		shield?.set_raised(FALSE)
 		for(var/obj/machinery/computer/overmap_stealth/device as anything in vessel.stealth_devices)

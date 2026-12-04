@@ -1,153 +1,192 @@
-import { useEffect, useRef } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+} from 'react';
 
 import { useBackend } from '../../backend';
 import type { NavigationData } from './types';
 
-/** Helm orders are refused while engines are off or the hull is coupled, preparing, relocating or jumping. */
-function helmBlocked(state: NavigationData) {
-  return !!(
-    !state.engines_running ||
-    state.coupled ||
-    state.preparing ||
-    state.relocating ||
-    state.jumping
-  );
-}
+const flightKeys = {
+  KeyW: 'forward',
+  ArrowUp: 'forward',
+  KeyS: 'reverse',
+  ArrowDown: 'reverse',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  KeyQ: 'yawLeft',
+  KeyE: 'yawRight',
+} as const;
 
-/** Only the helm that owns a pending jump may cancel it. */
+type Order = (typeof flightKeys)[keyof typeof flightKeys];
+
 function stopBlocked(state: NavigationData) {
   return !!(state.relocating || (state.jumping && !state.can_cancel_jump));
 }
 
-/** Lateral thrust is also refused while docked, on autopilot or braking. */
-function lateralBlocked(state: NavigationData) {
-  return (
-    helmBlocked(state) || !!(state.docked || state.autopilot || state.braking)
-  );
-}
-
 export function useHelm(data: NavigationData) {
   const { act } = useBackend();
-  const current = useRef(data);
-  current.current = data;
-  const held = useRef(new Set<string>());
-  const send = useRef<() => void>(() => {});
-  const throttleOrder = useRef({ value: data.throttle, at: 0 });
-  const blocked = helmBlocked(data);
-  const lateral = lateralBlocked(data);
-
-  const setThrottle = (value: number, button = false) => {
-    const limit = current.current.throttle_limit ?? 100;
-    value = Math.max(-limit, Math.min(limit, value));
-    throttleOrder.current = { value, at: Date.now() };
-    act('throttle', { value, button });
-  };
-
-  const changeThrottle = (delta: number, button = false) => {
-    const state = current.current;
-    if (helmBlocked(state)) return;
-    const prior = throttleOrder.current;
-    setThrottle(
-      (Date.now() - prior.at < 1000 ? prior.value : state.throttle) + delta,
-      button,
-    );
-  };
-  const throttleStep = useRef(changeThrottle);
-  throttleStep.current = changeThrottle;
+  const manualBlocked = !!(
+    data.docked ||
+    data.coupled ||
+    data.preparing ||
+    data.relocating ||
+    data.jumping
+  );
+  const current = useRef({ data, manualBlocked });
+  current.current = { data, manualBlocked };
+  const held = useRef(new Map<string, Order>());
+  const send = useRef<(button?: boolean) => void>(() => {});
+  const brake = useRef<() => void>(() => {});
 
   useEffect(() => {
-    const transmit = () => {
-      const state = current.current;
-      const left =
-        held.current.has('ArrowLeft') || held.current.has('mouse-left');
-      const right =
-        held.current.has('ArrowRight') || held.current.has('mouse-right');
-      if (lateralBlocked(state)) {
-        held.current.clear();
-      }
-      act('maneuver', {
-        value: held.current.size ? (left === right ? 0 : left ? 8 : 4) : 0,
-      });
+    let order = { forward: 0, side: 0, yaw: 0 };
+    const transmit = (button = false) => {
+      const active = new Set(held.current.values());
+      const next = {
+        forward: Number(active.has('forward')) - Number(active.has('reverse')),
+        side: Number(active.has('right')) - Number(active.has('left')),
+        yaw: Number(active.has('yawRight')) - Number(active.has('yawLeft')),
+      };
+      if (
+        next.forward === order.forward &&
+        next.side === order.side &&
+        next.yaw === order.yaw
+      )
+        return;
+      order = next;
+      act('manual_helm', { ...order, button });
     };
     send.current = transmit;
+    brake.current = () => {
+      if (stopBlocked(current.current.data)) return;
+      for (const [source, axis] of held.current) {
+        if (axis !== 'yawLeft' && axis !== 'yawRight')
+          held.current.delete(source);
+      }
+      transmit();
+      act('stop');
+    };
+
     const release = () => {
-      if (!held.current.size) return;
       held.current.clear();
       transmit();
     };
-    let lastKey = 0;
     const down = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
+      const target = event.target as HTMLElement | null;
       if (
         event.defaultPrevented ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        target.isContentEditable ||
-        /INPUT|TEXTAREA|SELECT/.test(target.tagName)
+        target?.isContentEditable ||
+        target?.closest('input, textarea, select')
       )
         return;
+
       if (
-        !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(
-          event.key,
-        )
-      )
+        event.key === ' ' &&
+        !target?.closest('button, [role="button"], .Button, a')
+      ) {
+        event.preventDefault();
+        if (!event.repeat) brake.current();
         return;
-      event.preventDefault();
-      if (event.key === ' ') {
-        if (!event.repeat && !stopBlocked(current.current)) {
-          release();
-          throttleOrder.current = { value: 0, at: Date.now() };
-          act('stop');
-        }
-      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        if (held.current.has(event.key)) return;
-        held.current.add(event.key);
-        transmit();
-      } else if (Date.now() - lastKey >= 150) {
-        lastKey = Date.now();
-        throttleStep.current(event.key === 'ArrowUp' ? 5 : -5);
       }
+
+      const key = event.code || event.key;
+      if (!Object.hasOwn(flightKeys, key) || current.current.manualBlocked)
+        return;
+      const axis = flightKeys[key as keyof typeof flightKeys];
+      if (axis === 'forward' && !current.current.data.engines_running) return;
+      event.preventDefault();
+      if (event.repeat || held.current.has(key)) return;
+      held.current.set(key, axis);
+      transmit();
     };
     const up = (event: KeyboardEvent) => {
-      if (held.current.delete(event.key)) transmit();
+      const key = event.code || event.key;
+      const released = held.current.delete(key);
+      const focusedButton = held.current.delete(`button:${event.key}`);
+      if (released || focusedButton) transmit();
     };
-    const mouseUp = (event: MouseEvent) => {
-      if (event.button !== 0) return;
-      const left = held.current.delete('mouse-left');
-      const right = held.current.delete('mouse-right');
-      if (left || right) transmit();
+    const pointerEnd = (event: PointerEvent) => {
+      if (held.current.delete(`pointer:${event.pointerId}`)) transmit();
     };
+    const visibility = () => {
+      if (document.hidden) release();
+    };
+    const interval = window.setInterval(() => {
+      if (order.forward || order.side || order.yaw) {
+        if (current.current.manualBlocked || document.hidden) release();
+        else act('manual_helm', { renew: true });
+      }
+    }, 250);
     document.addEventListener('keydown', down);
     document.addEventListener('keyup', up);
-    document.addEventListener('mouseup', mouseUp);
+    document.addEventListener('pointerup', pointerEnd);
+    document.addEventListener('pointercancel', pointerEnd);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('blur', release);
     return () => {
+      window.clearInterval(interval);
       document.removeEventListener('keydown', down);
       document.removeEventListener('keyup', up);
-      document.removeEventListener('mouseup', mouseUp);
+      document.removeEventListener('pointerup', pointerEnd);
+      document.removeEventListener('pointercancel', pointerEnd);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('blur', release);
+      release();
     };
   }, [act]);
 
   useEffect(() => {
-    if (lateral && held.current.size) {
+    if (manualBlocked) {
       held.current.clear();
       send.current();
+    } else if (!data.engines_running) {
+      for (const [source, axis] of held.current) {
+        if (axis === 'forward') held.current.delete(source);
+      }
+      send.current();
     }
-    if (blocked || (!data.helm && data.throttle === 0 && data.speed <= 0.05)) {
-      throttleOrder.current = { value: data.throttle, at: 0 };
-    }
-  }, [blocked, lateral, data.helm, data.throttle, data.speed]);
+  }, [manualBlocked, data.engines_running]);
 
   return {
-    blocked,
-    lateralBlocked: lateral,
+    blocked: !!(
+      !data.engines_running ||
+      data.coupled ||
+      data.preparing ||
+      data.relocating ||
+      data.jumping
+    ),
+    manualBlocked,
     stopBlocked: stopBlocked(data),
-    changeThrottle,
-    setThrottle,
-    hold: (side: string) => {
-      if (lateral) return;
-      held.current.add(`mouse-${side}`);
-      send.current();
-    },
+    brake: () => brake.current(),
+    hold: (axis: Order) => ({
+      role: 'button',
+      captureKeys: false,
+      // The tooltip injects its own bubbling pointer and keyboard handlers.
+      onPointerDownCapture: (event: ReactPointerEvent) => {
+        if (manualBlocked || event.button !== 0) return;
+        held.current.set(`pointer:${event.pointerId}`, axis);
+        send.current(true);
+      },
+      onKeyDownCapture: (event: ReactKeyboardEvent) => {
+        if (manualBlocked || (event.key !== ' ' && event.key !== 'Enter'))
+          return;
+        event.preventDefault();
+        if (event.repeat) return;
+        held.current.set(`button:${event.key}`, axis);
+        send.current(true);
+      },
+      onBlur: () => {
+        const space = held.current.delete('button: ');
+        const enter = held.current.delete('button:Enter');
+        if (space || enter) send.current();
+      },
+    }),
   };
 }

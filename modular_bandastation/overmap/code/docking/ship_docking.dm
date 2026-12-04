@@ -14,7 +14,7 @@
 
 /** Whether this free hull may reserve or accept a voluntary ship connection. */
 /datum/overmap/navigation/space/proc/available_for_ship_docking(datum/overmap/boarding_attempt/allowed_boarding)
-	return !QDELETED(src) && is_operational() && !vessel.orbital_only && sector?.has_ship_navigation(vessel.shuttle_id, src) && !preparing && (allowed_boarding || !autopilot.planning) && !relocating && !arrival_pending && !docked && !ship_docking && boarding_attempt == allowed_boarding && !connection.active && vessel.z == flight_berth.z
+	return !QDELETED(src) && !cruise_phase && is_operational() && !vessel.orbital_only && sector?.has_ship_navigation(vessel.shuttle_id, src) && motion.can_latch() && !preparing && (allowed_boarding || !autopilot.planning) && !relocating && !arrival_pending && !docked && !ship_docking && boarding_attempt == allowed_boarding && !connection.active && vessel.z == flight_berth.z
 
 /** Check two available hulls for common sector, proximity and low relative speed. */
 /datum/overmap/navigation/space/proc/can_join_ship(datum/overmap/navigation/space/other)
@@ -264,8 +264,8 @@
 	first = a
 	second = b
 	a.ship_docking = b.ship_docking = src
-	a.stop("Стыковочный манёвр")
-	b.stop("Стыковочный манёвр")
+	a.clear_flight_order("Стыковочный манёвр")
+	b.clear_flight_order("Стыковочный манёвр")
 	a.clear_encounters()
 	b.clear_encounters()
 	a.preparing = b.preparing = TRUE
@@ -414,6 +414,7 @@
 			return
 		if(QDELETED(src))
 			return
+	latch_motion()
 	first.preparing = second.preparing = FALSE
 	for(var/datum/overmap/navigation/space/ship as anything in list(first, second))
 		if(!collar)
@@ -438,6 +439,11 @@
 		if(collar.opening_problem)
 			ship.navigation_notice("Давление в переходе небезопасно: [collar.opening_problem].")
 	return TRUE
+
+/// A completed voluntary rendezvous fixes both hulls in place.
+/datum/overmap/ship_docking/proc/latch_motion()
+	first.sector.set_ship_velocity(first, 0, 0, 0)
+	second.sector.set_ship_velocity(second, 0, 0, 0)
 
 /**
  * Either pilot may release a voluntary pair after casting off; stop during cleanup cancels thrust, not the safe disconnect.

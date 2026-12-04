@@ -208,7 +208,7 @@
 	var/guest_area_count = length(ship.shuttle_areas)
 	carrier_sector.place_ship(host_navigation, 32, 24, host_navigation.motion.heading)
 	TEST_ASSERT(navigation.motion.sector_x == 32 && navigation.motion.sector_y == 24 && site.sector_x == 32 && site.sector_y == 24, "Moving the carrier must immediately place both the moored guest and its berth.")
-	carrier_sector.set_ship_velocity(host_navigation, 3, 4)
+	carrier_sector.set_ship_velocity(host_navigation, 3, 4, 2)
 	TEST_ASSERT(navigation.motion.velocity_x == 3 && navigation.motion.velocity_y == 4 && navigation.motion.speed == 5, "A carrier impulse must reach the guest before another sector tick.")
 	navigation.stop()
 	TEST_ASSERT_EQUAL(navigation.motion.speed, 5, "Stopping a moored guest's helm must preserve the carrier's velocity.")
@@ -219,6 +219,8 @@
 	TEST_ASSERT_NOTEQUAL(host_navigation.motion.sector_x, previous_x, "The host must actually advance through virtual space")
 	TEST_ASSERT_EQUAL(navigation.motion.sector_x, host_navigation.motion.sector_x, "A moored guest must follow virtual carrier movement")
 	TEST_ASSERT_EQUAL(navigation.motion.sector_y, host_navigation.motion.sector_y, "The guest must inherit the carrier's virtual northing")
+	TEST_ASSERT_EQUAL(navigation.motion.angular_velocity, 2, "The guest must inherit the host's spin at the same tick")
+	TEST_ASSERT_EQUAL(navigation.motion.heading, WRAP(host_navigation.motion.heading + navigation.carrier_heading_offset, 0, 360), "The guest must retain its orientation relative to the moving host")
 	TEST_ASSERT_EQUAL(site.sector_x, host_navigation.motion.sector_x, "The berth must follow its moving carrier on the chart")
 	host_navigation.stop()
 	var/obj/docking_port/stationary/target = position_carrier_target()
@@ -366,6 +368,7 @@
 	var/datum/overmap/observer/observer = witness.observer
 	observer.observe_ships(host_navigation.sensor_range, passive = TRUE)
 	TEST_ASSERT(observer.ship_observations[host_ship.shuttle_id] && observer.ship_observations[ship.shuttle_id], "The observer must see both hulls before the jump")
+	TEST_ASSERT(carrier_sector.set_ship_velocity(host_navigation, 0.1, -0.2, 0.3), "Begin the jump with linear and angular momentum")
 	TEST_ASSERT(host_navigation.request_jump(destination_sector.id), "A carrier with a fully moored child and a charged native drive must begin its normal jump")
 	TEST_ASSERT(!length(observer.ship_observations), "Jump warmup must withdraw both the carrier's and guest's echoes")
 	observer.observe_ships(host_navigation.sensor_range, passive = TRUE)
@@ -388,6 +391,7 @@
 	var/datum/callback/stale_completion = CALLBACK(original, TYPE_PROC_REF(/datum/overmap/operation/jump, finish))
 	host_navigation.request_brake()
 	TEST_ASSERT(!host_navigation.jump && !navigation.current_jump(), "Cancelling at the carrier must end the guest's warmup")
+	TEST_ASSERT(host_navigation.motion.velocity_x == 0.1 && host_navigation.motion.velocity_y == -0.2 && navigation.motion.angular_velocity == 0.3, "Cancelling a jump must preserve the fleet's momentum")
 	TEST_ASSERT_EQUAL(drive.charges, 1, "Cancellation must leave the charge in the physical drive")
 	TEST_ASSERT(host_navigation.request_jump(destination_sector.id), "The same destination must be selectable after cancellation")
 	var/datum/overmap/operation/jump/replacement = host_navigation.jump
@@ -405,6 +409,7 @@
 	TEST_ASSERT(carrier_sector.sites[site.id] == site && carrier_sector.sites[origin_target.id] == origin_target && site.berth_reservation?.ship == navigation, "Rejected transfer must retain the origin bay, destination and mooring")
 	TEST_ASSERT(!destination_sector.ship_count() && !length(destination_sector.sites) && !length(destination_sector.ship_charts), "A rejected assembly must not create even a transient destination chart")
 	TEST_ASSERT(navigation.discovered_sites == guest_chart && drive.charges == 1, "The rejected guest must keep its discoveries and the drive its charge")
+	TEST_ASSERT(host_navigation.motion.velocity_x == 0.1 && host_navigation.motion.velocity_y == -0.2 && host_navigation.motion.angular_velocity == 0.3, "A rejected transfer must preserve the origin's momentum")
 	destination_sector.pending_ship_levels -= ship.shuttle_id
 	var/datum/overmap/sector/space/retired = allocate(__IMPLIED_TYPE__)
 	retired.id = "unit_test_retired_jump_destination"
@@ -445,6 +450,7 @@
 	TEST_ASSERT_EQUAL(get_turf(bay), physical_slot, "A virtual sector jump must preserve the native berth")
 	TEST_ASSERT_EQUAL(navigation.motion.sector_x, destination_sector.entry_x, "The carried child must inherit the arrival easting")
 	TEST_ASSERT_EQUAL(navigation.motion.sector_y, destination_sector.entry_y, "The carried child must inherit the arrival northing")
+	TEST_ASSERT(!host_navigation.motion.speed && !host_navigation.motion.angular_velocity && !navigation.motion.speed && !navigation.motion.angular_velocity, "Only a committed sector transfer clears the fleet's momentum")
 	TEST_ASSERT_EQUAL(drive.charges, 0, "One compound jump must spend one carrier drive charge")
 	TEST_ASSERT(navigation.discovered_sites == remembered_chart && !("departure discovery" in navigation.discovered_sites), "A returning guest must restore only its private destination chart")
 	TEST_ASSERT_EQUAL(carrier_sector.ship_charts[ship.shuttle_id][1], guest_chart, "The origin sector must retain the guest's discoveries for its next visit")

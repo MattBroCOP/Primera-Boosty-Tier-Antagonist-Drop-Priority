@@ -82,7 +82,10 @@
 	radar_electromagnetic_return = load * OVERMAP_RADAR_LOAD_EM_RETURN + (vessel.combat_shield_active() ? OVERMAP_RADAR_SHIELD_RETURN : 0)
 
 /datum/overmap/navigation/space/radar_signature()
-	return signature.effective_return(vessel)
+	if(cruise_phase == OVERMAP_CRUISE_ACTIVE)
+		return 1.5
+	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/core = vessel.fusion_core?.resolve()
+	return signature.effective_return(vessel) * ((core?.overdrive || local_boost) ? 1.25 : 1)
 
 /datum/overmap/ship_signature/proc/effective_return(obj/docking_port/mobile/overmap_ship/vessel)
 	var/pulse = world.time < radar_pulse_until ? OVERMAP_RADAR_PULSE_RETURN : 0

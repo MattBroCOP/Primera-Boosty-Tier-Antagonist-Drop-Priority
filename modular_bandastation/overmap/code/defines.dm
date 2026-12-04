@@ -121,7 +121,7 @@
 #define OVERMAP_SPACE_REFERENCE_SPEED 5
 /// Hull tiles of a ship turning at the base turn rate; lighter hulls turn faster.
 #define OVERMAP_SPACE_REFERENCE_MASS 250
-/// Constant slight deceleration of every hull per second, so a dead ship does not drift forever.
-#define OVERMAP_SPACE_DRAG 0.01
-/// Powered emergency manoeuvring thrusters: a tenth of a full main-engine brake, per second.
-#define OVERMAP_SPACE_RCS_DECELERATION (5 / 150)
+/// Linear acceleration of one intact maneuvering thruster, in sector units per second squared.
+#define OVERMAP_THRUSTER_ACCEL 0.5
+/// Active electrical draw of a firing maneuvering thruster, in watts.
+#define OVERMAP_THRUSTER_POWER 400

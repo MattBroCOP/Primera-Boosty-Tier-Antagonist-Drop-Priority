@@ -119,7 +119,11 @@ type Props = {
   onSite?: (id: string) => void;
   selectableSites?: string[];
   onPad?: (number: number) => void;
+  onZoomStep?: (step: number) => void;
 };
+
+// Keep the incoming bearing readable when the sector projection is smaller than the hull glyph.
+const OWN_IMPACT_MIN_RADIUS = 22;
 
 export function Chart({
   aimPoint,
@@ -134,6 +138,7 @@ export function Chart({
   onSite,
   selectableSites,
   onPad,
+  onZoomStep,
   station = false,
   tactical = false,
   hideWeaponEffects = false,
@@ -144,6 +149,18 @@ export function Chart({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const drag = useRef<Position | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = stage.current;
+    if (!element || !onZoomStep) return;
+    const zoomWithWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY) return;
+      event.preventDefault();
+      onZoomStep(-Math.sign(event.deltaY));
+    };
+    element.addEventListener('wheel', zoomWithWheel, { passive: false });
+    return () => element.removeEventListener('wheel', zoomWithWheel);
+  }, [onZoomStep]);
   const camera = useRef<SVGGElement>(null);
   const anchor = useRef({ x: data.x, y: data.y }).current;
   const scale = 0.16 * zoom;
@@ -210,7 +227,7 @@ export function Chart({
   }
 
   return (
-    <div className="SpaceNavigation__chart-stage">
+    <div className="SpaceNavigation__chart-stage" ref={stage}>
       <div className="SpaceNavigation__map-controls">
         {' '}
         <Button
@@ -286,19 +303,13 @@ export function Chart({
       >
         <defs>
           <filter id="sensor-noise">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.9"
-              seed={Math.floor(Math.random() * 1000)}
-            />
+            <feTurbulence type="fractalNoise" baseFrequency="0.9" />
             <feColorMatrix values="0 0 0 0 0.85 0 0 0 0 0.9 0 0 0 0 0.75 0 0 0 1.4 -0.6" />
           </filter>
         </defs>
         <g transform={`translate(${-pan.x * scale} ${pan.y * scale})`}>
           <g
-            key={zoom}
             ref={camera}
-            className="SpaceNavigation__map-motion"
             style={{
               transform: `translate(${width / 2 - own.x}px, ${height / 2 - own.y}px)`,
             }}
@@ -480,7 +491,6 @@ export function Chart({
                   fill="none"
                   stroke="#d3ad71"
                   strokeWidth={0.7}
-                  className="SpaceNavigation__map-motion"
                   style={{
                     transform: `translate(${own.x}px, ${own.y}px) rotate(${sector.heading}deg)`,
                   }}
@@ -510,7 +520,6 @@ export function Chart({
             })}
             {rangeGrid && (
               <g
-                className="SpaceNavigation__map-motion"
                 style={{ transform: `translate(${own.x}px, ${own.y}px)` }}
                 fill="none"
                 stroke="#d3ad71"
@@ -722,7 +731,7 @@ export function Chart({
               return (
                 <g
                   key={contact.id}
-                  className={`SpaceNavigation__marker SpaceNavigation__map-motion ${locked ? 'is-locked' : ''} ${contact.id === focusedContact ? 'is-selected' : ''} ${hoveredTarget === `contact:${contact.id}` ? 'is-hovered' : ''}`}
+                  className={`SpaceNavigation__marker ${locked ? 'is-locked' : ''} ${contact.id === focusedContact ? 'is-selected' : ''} ${hoveredTarget === `contact:${contact.id}` ? 'is-hovered' : ''}`}
                   style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
                   role="button"
                   tabIndex={0}
@@ -744,7 +753,7 @@ export function Chart({
                     }
                   }}
                 >
-                  <title>{`К${contact.id} · ${contactName(contact)} · ${Math.floor(contact.age)} с`}</title>
+                  <title>{`К${contact.id} · ${contactName(contact)} · ${contact.stale ? 'Последняя отметка' : `${Math.floor(contact.age)} с`}`}</title>
                   <circle r={13} fill="transparent" />
                   <circle
                     className="nav-marker-focus"
@@ -766,6 +775,8 @@ export function Chart({
                   >
                     {contact.fauna ? (
                       <BiosignatureGlyph dead={!!contact.fauna.dead} />
+                    ) : contact.unknown_object ? (
+                      <circle r={3} fill="currentColor" />
                     ) : tactical || locked || contact.outline?.length ? (
                       <g
                         transform={`rotate(${contact.heading ?? course}) scale(.8)`}
@@ -778,9 +789,7 @@ export function Chart({
                   </g>
                   <text
                     className="nav-object-label nav-chart-label nav-chart-label--contact"
-                    x={
-                      tactical && contact.id === focusedContact ? 25 : 14
-                    }
+                    x={tactical && contact.id === focusedContact ? 25 : 14}
                     y={4}
                     pointerEvents="none"
                   >
@@ -812,27 +821,31 @@ export function Chart({
               const previous = index ? data.trajectory[index - 1] : data;
               const dx = x - previous.x,
                 dy = y - previous.y;
-              const angle =
-                dx || dy ? (Math.atan2(dx, dy) * 180) / Math.PI : data.course;
+              if (!dx && !dy) return null;
+              const angle = Math.atan2(dx, dy);
+              const cos = Math.cos(angle);
+              const sin = Math.sin(angle);
               const position = point(x, y);
               return (
                 <path
                   key={seconds}
-                  className="nav-prediction"
+                  className="nav-prediction SpaceNavigation__trajectory-point"
                   d="M0-5L3.5 3L0 1L-3.5 3Z"
-                  transform={`translate(${position.x} ${position.y}) rotate(${angle}) scale(${1 - index * 0.12})`}
+                  style={{
+                    // A matrix keeps the rotation continuous across the atan2 seam.
+                    transform: `translate(${position.x}px, ${position.y}px) matrix(${cos}, ${sin}, ${-sin}, ${cos}, 0, 0) scale(${1 - index * 0.12})`,
+                  }}
                   fill="#91d7d0"
                   fillOpacity={1 - index * 0.2}
                   stroke="#080e0d"
                   strokeWidth=".65"
                   pointerEvents="none"
                 >
-                  <title>{`+${seconds} с при текущей тяге`}</title>
+                  <title>{`+${seconds} с`}</title>
                 </path>
               );
             })}
             <g
-              className="SpaceNavigation__map-motion"
               style={{
                 color: '#c4e9d7',
                 transform: `translate(${own.x}px, ${own.y}px)`,
@@ -913,11 +926,6 @@ export function Chart({
                 stroke={aimValid ? '#d5edb1' : '#eb9b79'}
               >
                 <g
-                  className={
-                    focusedContact === null
-                      ? undefined
-                      : 'SpaceNavigation__map-motion'
-                  }
                   style={{ transform: `translate(${aim.x}px, ${aim.y}px)` }}
                   strokeWidth={0.85}
                 >
@@ -931,6 +939,8 @@ export function Chart({
             )}
             {!hideWeaponEffects &&
               data.impact_waves?.map((impact) => {
+                const ownImpact =
+                  impact.kind !== 'terrain' && impact.contact === null;
                 const location =
                   impact.kind === 'terrain'
                     ? impact
@@ -940,17 +950,20 @@ export function Chart({
                           (contact) => contact.id === impact.contact,
                         );
                 if (!location) return null;
-                const center =
-                  impact.kind === 'terrain'
-                    ? point(location.x, location.y)
-                    : point(
-                        location.x + (impact.offset_x ?? 0),
-                        location.y + (impact.offset_y ?? 0),
-                      );
+                const center = point(location.x, location.y);
+                const offsetX =
+                  impact.kind === 'terrain' ? 0 : (impact.offset_x ?? 0);
+                const offsetY =
+                  impact.kind === 'terrain' ? 0 : (impact.offset_y ?? 0);
+                const distance = Math.hypot(offsetX, offsetY);
+                const impactScale =
+                  ownImpact && distance
+                    ? Math.max(scale, OWN_IMPACT_MIN_RADIUS / distance)
+                    : scale;
                 return (
                   <g
                     key={impact.id}
-                    transform={`translate(${center.x} ${center.y})`}
+                    transform={`translate(${center.x + offsetX * impactScale} ${center.y - offsetY * impactScale})`}
                     pointerEvents="none"
                     aria-hidden="true"
                   >
@@ -958,18 +971,20 @@ export function Chart({
                       className="SpaceNavigation__impact-wave"
                       stroke={impact.kind === 'shield' ? '#87deef' : '#ffab82'}
                       fill="none"
-                      strokeWidth={1}
+                      strokeWidth={ownImpact ? 2 : 1}
                     >
                       {impact.kind === 'shield' ? (
                         <>
                           <circle r={20} />
                           <circle r={14} strokeDasharray="3 3" />
                         </>
-                      ) : (
+                      ) : impact.kind === 'ship' ? (
                         <>
-                          <circle r={11} />
-                          <path d="M0-22v9m0 26v9M-22 0h9m26 0h9M-15-15l6 6m18 18 6 6m0-30-6 6m-18 18-6 6" />
+                          <circle r={15} />
+                          <circle r={9} opacity={0.55} />
                         </>
+                      ) : (
+                        <circle r={11} />
                       )}
                     </g>
                   </g>
@@ -999,7 +1014,6 @@ export function Chart({
                 return (
                   <g
                     key={shot.id}
-                    className="SpaceNavigation__map-motion"
                     style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
                     opacity={shot.finished ? 0.45 : 1}
                     pointerEvents="none"
@@ -1030,9 +1044,6 @@ export function Chart({
           </g>
         </g>
         <g fill="#718870" stroke="#718870">
-          <text x={12} y={54} stroke="none">
-            N ↑
-          </text>
           <path d={`M12 ${height - 30}h100`} />
           <text x={12} y={height - 12} stroke="none">
             {distanceLabel(100 / scale, data.au_scale)}

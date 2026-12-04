@@ -46,7 +46,7 @@
 	if(istype(site.berth, /obj/docking_port/stationary/overmap_berth/standard))
 		slot = site.berth
 	var/hangar = slot?.hangar
-	navigation.stop(hangar ? "Посадка: [navigation.site_label(site)]" : "Стыковка: [navigation.site_label(site)]")
+	navigation.clear_flight_order(hangar ? "Посадка: [navigation.site_label(site)]" : "Стыковка: [navigation.site_label(site)]")
 	revision = navigation.control_revision
 	lock_helm()
 	var/datum/overmap/work_budget/budget = new

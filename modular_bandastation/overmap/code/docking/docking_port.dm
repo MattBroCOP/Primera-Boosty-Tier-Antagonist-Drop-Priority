@@ -9,8 +9,8 @@
 	var/spawn_sector_x = 0
 	/// Mapped starting northing in sector metres.
 	var/spawn_sector_y = 0
-	/// Mapped initial compass heading in degrees.
-	var/spawn_heading = 90
+	/// Initial sector heading in degrees. Use preferred_direction for the bow's direction on the deck map.
+	var/spawn_heading = 0
 	/// Optional sector site ID to dock at during scenario initialization.
 	var/initial_docking_site_id
 	/// Mapped starting sector ID.
@@ -36,6 +36,8 @@
 	var/list/overmap_consoles = list()
 	/// Hull tiles inside the ship's own areas, measured once at registration.
 	var/hull_mass = 0
+	/// Maneuvering thrusters registered separately from the main engine_list, so RCS never touches propulsion contracts.
+	var/list/obj/machinery/ship_engine/thruster/thruster_list = list()
 	/// Physical deck reservations owned by this vessel, retained independently from native guest movement.
 	var/list/owned_z_levels = list()
 	/// Multideck hulls stay on their orbital maps and cannot use one-deck native relocation.

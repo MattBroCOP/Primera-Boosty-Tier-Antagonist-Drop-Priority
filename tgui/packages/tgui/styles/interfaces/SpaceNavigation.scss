@@ -76,7 +76,8 @@
   &__body {
     display: grid;
     grid-template-columns: 220px minmax(0, 1fr) 294px;
-    gap: 10px;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0.48rem 10px;
     flex: 1;
     min-height: 0;
   }
@@ -113,6 +114,22 @@
   &__plot {
     min-width: 0;
     color: var(--nav-phosphor);
+  }
+  &__cruise-warning {
+    position: absolute;
+    inset-block-start: 2.5rem;
+    inset-inline: 10%;
+    display: grid;
+    gap: 0.2rem;
+    justify-items: center;
+    z-index: 1;
+    padding: 0.4rem;
+    color: var(--color-bad);
+    background: var(--color-base);
+    border: var(--border-thickness-thin, 0.0625rem) solid currentColor;
+    border-radius: var(--border-radius-small, 0.2rem);
+    text-align: center;
+    pointer-events: none;
   }
   &__screen-label {
     display: flex;
@@ -314,6 +331,11 @@
     cursor: crosshair;
     user-select: none;
   }
+  &__trajectory-point {
+    @media (prefers-reduced-motion: no-preference) {
+      transition: transform 300ms linear;
+    }
+  }
   &__marker {
     cursor: pointer;
   }
@@ -353,9 +375,13 @@
     font-size: 10px;
   }
   &__telemetry {
+    display: flex;
+    flex-direction: column;
+    grid-column: 3;
+    grid-row: 1 / span 2;
     min-height: 0;
-    overflow-y: auto;
-    padding: 0 7px 4px;
+    overflow: clip;
+    padding: 0 0.55rem 0.55rem;
     background:
       radial-gradient(
           circle at 3px 3px,
@@ -368,6 +394,9 @@
     border-left: 1px solid #5a6260;
     border-right: 1px solid #131a1b;
     border-radius: 2px;
+  }
+  &__telemetry > * {
+    flex: none;
   }
   &__engraving {
     display: flex;
@@ -495,10 +524,10 @@
   }
   &__gauges {
     display: flex;
-    justify-content: space-around;
-    align-items: center;
-    padding: 2px 3px 5px;
-    gap: 12px;
+    justify-content: center;
+    align-items: end;
+    padding: 2px 3px 8px;
+    gap: 8px;
   }
   &__fuel {
     display: flex;
@@ -507,8 +536,13 @@
     overflow-x: auto;
   }
   &__dial {
-    width: 113px;
+    position: relative;
+    width: 94px;
     flex-shrink: 0;
+    text-align: center;
+  }
+  &__dial--fuel {
+    width: 55px;
   }
   &__dial svg {
     width: 100%;
@@ -529,20 +563,11 @@
     stroke: #b9c1af;
     stroke-width: 1;
   }
-  .dial-reserve {
-    stroke: #d27862;
-    stroke-width: 2;
-  }
   &__dial text {
     fill: #b9c5b6;
     font:
-      8px Consolas,
+      10px Consolas,
       monospace;
-  }
-  &__dial .dial-name {
-    fill: #c6c5b5;
-    font-size: 7px;
-    letter-spacing: 0.5px;
   }
   .dial-needle-shadow {
     stroke: #030708;
@@ -557,13 +582,31 @@
     stroke: #707c75;
     stroke-width: 1;
   }
-  .dial-readout {
-    fill: #080f11;
-    stroke: #40514b;
-  }
   &__dial .dial-value {
-    fill: #d8dfc5;
+    position: absolute;
+    right: 50%;
+    bottom: 24px;
+    min-width: 38px;
+    padding: 0 3px;
+    transform: translateX(50%);
+    border: 1px solid #40514b;
+    border-radius: 2px;
+    color: #d8dfc5;
+    background: #080f11;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    line-height: 12px;
+  }
+  &__dial--fuel .dial-value {
+    bottom: 15px;
+    min-width: 30px;
+  }
+  &__dial .dial-caption {
+    display: block;
+    margin-top: 2px;
+    color: var(--nav-ink);
     font-size: 9px;
+    line-height: 12px;
   }
   &__flight-screen {
     border-width: 4px;
@@ -577,6 +620,10 @@
     background: #201f17;
     border-bottom-color: #574a32;
     font-size: 8px;
+  }
+  &__flight-screen dl {
+    row-gap: 6px;
+    padding-block: 7px;
   }
   dl {
     display: grid;
@@ -641,100 +688,114 @@
     --key-face: #c7ad76;
     --key-edge: #f9dfa3;
   }
-  &__telemetry .SpaceNavigation__emergency {
-    --key-face: #a84f38;
-    --key-edge: #edb19a;
-    --key-ink: #fff0ce;
-    border: 3px solid #e2b45e;
-    border-bottom: 4px solid #3c2521;
-    box-shadow:
-      0 3px #161918,
-      0 0 0 2px #151b1b;
+  &__stabilize {
+    --key-face: #bfd7d4;
+    --key-edge: #d6ecdf;
   }
-  &__throttle {
-    position: relative;
+  &__thrust-gauges {
+    display: grid;
     flex-shrink: 0;
-    width: 80px;
-    height: 174px;
-    background: linear-gradient(90deg, #192123, #323b3c 50%, #212a2b);
-    border: 2px solid #11191a;
-    border-right-color: #697370;
-    border-bottom-color: #626d69;
-    border-radius: 5px;
-    box-shadow: inset 1px 2px 6px #050b0d;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 94px;
+    height: 162px;
+    border: 1px solid #52605b;
+    border-radius: 4px;
+    background: #101918;
+    box-shadow: inset 0 0 8px #030809, 0 0 0 2px #1a2323;
   }
-  &__throttle::before {
-    content: '';
-    position: absolute;
-    left: 29px;
-    right: 7px;
-    top: 16px;
-    bottom: 16px;
-    background: repeating-linear-gradient(
-      to bottom,
-      #a5afa4 0 1px,
-      transparent 1px 17.5px
-    );
-  }
-  &__throttle::after {
-    content: '';
-    position: absolute;
-    top: 16px;
-    bottom: 15px;
-    left: 49px;
-    width: 6px;
-    background: #080e10;
-    border: 1px solid #77837d;
-    pointer-events: none;
-  }
-  &__throttle-label {
-    display: none;
-  }
-  &__scale {
-    position: absolute;
-    left: 4px;
-    top: 11px;
-    bottom: 13px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    color: #bfc5b4;
+
+  &__axis-label {
+    grid-column: 1 / -1;
+    padding: 4px 0;
+    border-bottom: 1px solid #3b4e47;
+    color: var(--nav-phosphor);
     font-size: 8px;
+    text-align: center;
   }
-  &__lever {
+
+  &__thrust-gauge {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    justify-items: center;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 5px 3px 6px;
+    text-align: center;
+  }
+
+  &__thrust-gauge + &__thrust-gauge {
+    border-left: 1px solid #3b4e47;
+  }
+
+  &__thrust-gauge figcaption {
+    grid-row: 1;
+    color: #dfe4d4;
+    font-size: 8px;
+    font-weight: bold;
+  }
+
+  &__thrust-gauge .direction {
+    color: #c1ccc1;
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  &__thrust-gauge .face {
+    display: grid;
+    position: relative;
+    align-items: stretch;
+    justify-self: stretch;
+  }
+
+  &__thrust-gauge .ticks {
     position: absolute;
-    left: 26px;
-    width: 49px;
-    height: 19px;
-    border-radius: 3px;
-    z-index: 1;
-    cursor: ns-resize;
-    background: linear-gradient(
-      #242d30,
-      #bec5bd 16%,
-      #606b66 28%,
-      #35403f 40%,
-      #3d4846 70%,
-      #9fa99e 83%,
-      #20292a
-    );
-    border: 2px solid #b3bbb0;
-    border-bottom-color: #4e5d56;
-    box-shadow: 1px 4px 3px #030809;
+    inset: 3px 4px;
+    background: repeating-linear-gradient(to bottom, #5c6e65 0 1px, transparent 1px 12.5%);
   }
-  &__lever[aria-disabled='true'] {
-    opacity: 0.45;
-    cursor: default;
+
+  &__thrust-gauge .fill {
+    position: absolute;
+    right: 7px;
+    left: 7px;
   }
-  &__throttle output {
-    display: none;
+
+  &__thrust-gauge .positive {
+    bottom: 50%;
+    background: linear-gradient(#c6ffd9, #9fe8c1 45%, #427258);
+    box-shadow: 0 0 6px #7fcca966;
+  }
+
+  &__thrust-gauge .negative {
+    top: 50%;
+    background: linear-gradient(#795e38, #e6c58a 65%, #ffe1a3);
+    box-shadow: 0 0 6px #e6c58a66;
+  }
+
+  &__thrust-gauge .face::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    left: 2px;
+    border-top: 1px solid #aeb9af;
+  }
+
+  &__thrust-gauge output {
+    display: grid;
+    color: #eef1e6;
+    font-size: 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 10px;
+    white-space: nowrap;
   }
   &__dock-bank {
     --screw: radial-gradient(circle, #1a2120 20%, #88928b 24%, #5b6660 44%, #121a19 59%, transparent 65%);
     display: grid;
     width: max-content;
     gap: 4px;
-    padding: 5px 10px 7px;
+    padding: 5px 10px 8px;
     border: 1px solid #161c1d;
     border-top-color: #63716b;
     border-radius: 4px;
@@ -745,6 +806,80 @@
       var(--screw) right 2px bottom 2px / 8px 8px no-repeat,
       linear-gradient(#3a4543, #283130);
     box-shadow: inset 0 0 0 1px #4b5852, 0 2px 2px #121819;
+  }
+  &__lower-controls {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.8rem;
+    margin-block-start: auto;
+    padding-block-start: 0.45rem;
+  }
+  &__mode-bank {
+    display: flex;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: 0.35rem 0.25rem;
+    border: 1px solid var(--nav-border);
+    border-radius: 0.3rem;
+    background: linear-gradient(145deg, var(--color-secondary), var(--color-base));
+    box-shadow: inset 0 1px var(--nav-border), 0 2px 2px var(--color-black);
+  }
+  &__mode-control {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 0.2rem;
+    color: var(--nav-ink);
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  &__telemetry .Button.SpaceNavigation__mode-switch {
+    display: block;
+    width: 2.1rem;
+    height: 3.85rem;
+    padding: 0.22rem;
+    border: 1px solid var(--color-black);
+    border-radius: 0.25rem;
+    background: linear-gradient(var(--color-black), var(--color-base));
+    box-shadow: inset 0 1px 3px var(--color-black), 0 1px var(--nav-border);
+
+    .Button__content {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+  &__rocker {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 0.22rem;
+    background: linear-gradient(
+      color-mix(in srgb, var(--color-bad), var(--color-black) 14%) 0%,
+      color-mix(in srgb, var(--color-bad), var(--color-black) 45%) 48%,
+      var(--color-bad) 55%,
+      color-mix(in srgb, var(--color-bad), var(--color-black) 22%) 100%
+    );
+    box-shadow: inset 0 1px color-mix(in srgb, var(--color-bad), var(--color-white) 30%),
+      inset 0 -0.22rem color-mix(in srgb, var(--color-bad), var(--color-black) 55%),
+      0 0.08rem 0.12rem var(--color-black);
+    transform: perspective(4rem) rotateX(-12deg);
+  }
+  &__rocker-lamp {
+    width: 0.65rem;
+    height: 0.65rem;
+    border: 1px solid var(--color-black);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--color-bad), var(--color-black) 69%);
+    box-shadow: 0 1px var(--nav-border);
+  }
+  &__mode-switch[aria-pressed='true'] &__rocker {
+    transform: perspective(4rem) rotateX(12deg);
+  }
+  &__mode-switch[aria-pressed='true'] + &__rocker-lamp {
+    background: radial-gradient(circle at 32% 28%, var(--color-white), var(--color-bad) 53%);
+    box-shadow: 0 0 0.45rem var(--color-bad);
   }
   &__dock-plate-label {
     text-align: center;
@@ -803,6 +938,23 @@
     padding-block: 6px;
   }
 
+  &__utility-group {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-inline-start: -34px;
+  }
+
+  &__thruster-marker {
+    fill: var(--color-good);
+    stroke: var(--color-black);
+    stroke-width: 0.22;
+
+    &[data-fault='true'] {
+      fill: var(--color-bad);
+    }
+  }
+
   header .Button.SpaceNavigation__utility-key {
     display: grid;
     place-items: center;
@@ -817,7 +969,6 @@
     box-shadow: inset 0 1px #d2dfd4, 0 3px #141c1b;
     flex: none;
     justify-self: start;
-    margin-left: -34px;
 
     .Button__content {
       display: grid;
@@ -831,6 +982,7 @@
     &.Button--selected {
       background: #bbd7aa;
     }
+
   }
 
   footer[data-boarding='true'] {
@@ -908,6 +1060,25 @@
     }
     &__plate {
       display: none;
+    }
+  }
+  @media (max-height: 810px) {
+    &__helm {
+      padding-block: 0;
+    }
+  }
+  @media (max-height: 780px) {
+    &__engraving {
+      padding-block: 4px 3px;
+    }
+    &__engine-control {
+      padding-block: 2px 3px;
+    }
+    &__gauges {
+      padding-bottom: 4px;
+    }
+    &__flight-screen {
+      margin-bottom: 3px;
     }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -1097,12 +1268,6 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .SpaceNavigation__map-motion {
-    transition: transform 800ms linear;
-  }
-}
-
 @keyframes space-navigation-impact {
   from {
     transform: scale(0.28);
@@ -1255,41 +1420,12 @@
     justify-content: flex-end;
     gap: 32px;
   }
-  &__status-bank {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 294px;
-    gap: 10px;
-    flex-shrink: 0;
-    margin-top: 10px;
-  }
-  &__status-bank footer {
+  footer.SpaceNavigation__status {
+    grid-column: 1 / 3;
     margin-top: 0;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
-  }
-  &__mode-screen {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px;
-    background: #101913;
-    border: 3px solid #182121;
-    border-bottom-color: #697069;
-    border-radius: 4px;
-    box-shadow: inset 0 1px 5px #030806;
-    color: #e7cd90;
-    font-size: 11px;
-    text-shadow: 0 0 5px #e1b96738;
-  }
-  &__mode-screen span {
-    color: #c4baa0;
-    font-size: 10px;
-  }
-  &__mode-screen b {
-    color: #f0d99c;
-    font-size: 12px;
-    margin-left: 8px;
   }
   &__chart-stage {
     position: relative;
@@ -1514,6 +1650,7 @@
       inset 0 0 10px #ffebac99;
   }
   &__auto.Button--selected,
+  &__stabilize.Button--selected,
   &__scan.Button--selected {
     background: linear-gradient(160deg, #daf7ec, #86d2d6);
     border-color: #d3fff3;
@@ -1521,14 +1658,6 @@
       0 3px #152d30,
       0 0 12px #6ce6ed88,
       inset 0 0 10px #c5fff099;
-  }
-  &__telemetry .SpaceNavigation__emergency.Button--selected {
-    background: linear-gradient(#ffc299, #db6e49);
-    border-color: #ffe3a4;
-    box-shadow:
-      0 3px #361d13,
-      0 0 12px #ff8e5288,
-      inset 0 0 10px #ffba8380;
   }
   &__annunciator li.lit.good {
     box-shadow:

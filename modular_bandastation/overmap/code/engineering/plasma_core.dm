@@ -183,7 +183,7 @@
 	if(!parents[1] || !parents[2] || !nodes[1] || !nodes[2] || target <= 0)
 		return
 	var/obj/structure/cable/cable = locate() in loc
-	var/budget = min(cable?.surplus() || 0, nominal_power * (overdrive ? OVERMAP_PLASMA_BOOST_FLOW : 1) * seconds_per_tick)
+	var/budget = min(cable?.surplus() || 0, nominal_power * (overdrive_loaded ? OVERMAP_PLASMA_BOOST_FLOW : 1) * seconds_per_tick)
 	if(budget <= 0)
 		return
 	var/casing_energy = min(budget, casing_heat_rating() * seconds_per_tick)
@@ -194,7 +194,7 @@
 	if(budget <= 0 || outlet.return_pressure() >= OVERMAP_CORE_EXHAUST_PRESSURE)
 		return
 	var/datum/gas_mixture/inlet = airs[1]
-	var/flow = min(injection_limit, OVERMAP_PLASMA_FLOW * target / 100 * (overdrive ? OVERMAP_PLASMA_BOOST_FLOW : 1))
+	var/flow = min(injection_limit, OVERMAP_PLASMA_FLOW * target / 100 * (overdrive_loaded ? OVERMAP_PLASMA_BOOST_FLOW : 1))
 	var/compression_per_mole = (5 KILO WATTS) / OVERMAP_PLASMA_FLOW
 	var/moles = min(flow * seconds_per_tick, budget / compression_per_mole)
 	var/datum/gas_mixture/parcel = moles > 0 ? inlet.remove_specific(/datum/gas/plasma, moles) : null
@@ -219,7 +219,7 @@
 		return
 	var/datum/gas_mixture/inlet = airs[1]
 	var/datum/gas_mixture/outlet = airs[2]
-	var/flow = min(injection_limit, OVERMAP_PLASMA_FUEL_RATE * target / 100 * (overdrive ? OVERMAP_PLASMA_BOOST_FLOW : 1))
+	var/flow = min(injection_limit, OVERMAP_PLASMA_FUEL_RATE * target / 100 * (overdrive_loaded ? OVERMAP_PLASMA_BOOST_FLOW : 1))
 	var/venting = parents[2] && nodes[2] && outlet.return_pressure() < OVERMAP_CORE_EXHAUST_PRESSURE
 	var/burn_rate = flow * OVERMAP_PLASMA_TURBINE_BURN / OVERMAP_PLASMA_FUEL_RATE
 	var/datum/gas_mixture/parcel = flow > 0 ? inlet.remove_specific(/datum/gas/plasma, (venting ? flow : burn_rate) * seconds_per_tick) : null

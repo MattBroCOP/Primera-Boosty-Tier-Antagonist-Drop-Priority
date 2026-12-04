@@ -146,14 +146,15 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "an" = (
-/obj/machinery/atmospherics/components/tank/air/layer2{
-	dir = 1;
-	starting_pressure_percent = 0;
-	name = "waste gas tank"
+/obj/machinery/light/directional/south,
+/obj/machinery/computer/overmap_combat_power_console{
+	dir = 4
 	},
-/obj/structure/window/reinforced/spawner/directional/south,
+/obj/machinery/ship_engine/thruster/directional/west{
+	pixel_x = -30
+	},
 /turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/life_support)
+/area/shuttle/overmap_ship/argos/bridge)
 "ao" = (
 /obj/structure/sink/directional/west,
 /obj/effect/turf_decal/siding/blue{
@@ -166,14 +167,12 @@
 /turf/closed/wall/r_wall/plastitanium/syndicate/nodiagonal,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "aq" = (
-/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
-/obj/machinery/atmospherics/pipe/smart/manifold4w/supply/hidden/layer4,
-/obj/structure/cable,
-/obj/machinery/door/window/brigdoor/left/directional/west{
-	req_access = list("cent_general")
+/obj/structure/fake_stairs/directional/west{
+	color = "#6d6e73"
 	},
+/obj/machinery/airalarm/directional/south,
 /turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/life_support)
+/area/shuttle/overmap_ship/argos/bridge)
 "ar" = (
 /obj/machinery/firealarm/directional/south,
 /obj/structure/window/reinforced/spawner/directional/west,
@@ -249,14 +248,14 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "aA" = (
-/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
-/obj/structure/cable,
-/obj/machinery/power/apc/auto_name/directional/east{
-	start_charge = 100;
-	req_access = list("cent_general")
+/obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
+	dir = 8
 	},
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/life_support)
+/obj/machinery/ship_engine/thruster/directional/east{
+	pixel_x = 29
+	},
+/turf/open/floor/carpet/royalblack,
+/area/shuttle/overmap_ship/argos/cabin)
 "aB" = (
 /obj/machinery/atmospherics/components/unary/vent_pump/on/layer4{
 	dir = 1
@@ -314,9 +313,13 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "aJ" = (
-/obj/structure/closet/wall/fire/directional/north,
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/hallway)
+/obj/effect/spawner/structure/window/reinforced,
+/obj/machinery/door/poddoor/preopen{
+	name = "Argos Window Protector";
+	id = "overmap_argos_window"
+	},
+/turf/open/floor/plating/airless,
+/area/shuttle/overmap_ship/argos/bridge)
 "aK" = (
 /obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
 /obj/machinery/atmospherics/pipe/smart/manifold4w/supply/hidden/layer4,
@@ -325,14 +328,13 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "aL" = (
-/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
-/obj/structure/cable,
-/obj/machinery/airalarm/directional/east{
-	req_access = list("cent_general")
+/obj/effect/spawner/structure/window/reinforced,
+/obj/machinery/door/poddoor/preopen{
+	name = "Argos Window Protector";
+	id = "overmap_argos_window"
 	},
-/obj/machinery/telecomms/allinone/ship,
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/life_support)
+/turf/open/floor/plating/airless,
+/area/shuttle/overmap_ship/argos/cabin)
 "aM" = (
 /obj/machinery/door/airlock/overmap_docking/ship{
 	dir = 8;
@@ -341,17 +343,18 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/hallway)
 "aN" = (
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/power)
+/turf/closed/wall/r_wall/plastitanium/syndicate/nodiagonal,
+/area/shuttle/overmap_ship/argos/cabin)
 "aO" = (
-/obj/machinery/airalarm/directional/west{
-	req_access = list("cent_general")
+/obj/machinery/computer/overmap_navigation/argos,
+/obj/effect/turf_decal/siding/dark/end{
+	dir = 8
 	},
-/obj/machinery/light/directional/south,
-/obj/machinery/computer/overmap_combat_power_console{
-	dir = 4
+/obj/machinery/ship_engine/thruster/directional/northwest{
+	pixel_y = 31;
+	pixel_x = -30
 	},
-/turf/open/floor/iron/dark/smooth_large,
+/turf/open/floor/iron/dark/diagonal,
 /area/shuttle/overmap_ship/argos/bridge)
 "aP" = (
 /obj/structure/overmap_autocannon_barrel/plasma{
@@ -370,9 +373,17 @@
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/argos/engineering/life_support)
 "aS" = (
-/obj/machinery/light/directional/north,
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/life_support)
+/obj/structure/table/wood,
+/obj/effect/turf_decal/siding/wood/end{
+	dir = 1
+	},
+/obj/machinery/fax/admin,
+/obj/machinery/ship_engine/thruster/directional/northeast{
+	pixel_x = 32;
+	pixel_y = 29
+	},
+/turf/open/floor/wood,
+/area/shuttle/overmap_ship/argos/cabin)
 "aT" = (
 /obj/machinery/door/airlock/overmap_docking/ship{
 	dir = 4;
@@ -641,6 +652,16 @@
 /obj/structure/sign/departments/medbay/alt,
 /turf/closed/wall/r_wall/plastitanium/syndicate,
 /area/shuttle/overmap_ship/argos/medbay)
+"bE" = (
+/obj/machinery/atmospherics/components/tank/air/layer2{
+	dir = 1;
+	starting_pressure_percent = 0;
+	name = "waste gas tank"
+	},
+/obj/structure/window/reinforced/spawner/directional/south,
+/obj/machinery/light/directional/east,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/life_support)
 "bF" = (
 /obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
 	dir = 1
@@ -648,6 +669,14 @@
 /obj/effect/turf_decal/tile/blue/full,
 /turf/open/floor/iron/white/smooth_large,
 /area/shuttle/overmap_ship/argos/medbay)
+"bG" = (
+/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
+/obj/machinery/overmap_drop_launcher{
+	launcher_number = 2
+	},
+/obj/machinery/ship_engine/thruster/directional/west,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/power)
 "bH" = (
 /obj/structure/table/wood/fancy/black,
 /obj/effect/turf_decal/siding/wood/corner,
@@ -691,6 +720,13 @@
 /obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
 /turf/closed/wall/r_wall/plastitanium/syndicate,
 /area/shuttle/overmap_ship/argos/medbay)
+"bN" = (
+/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
+/obj/machinery/ship_engine/thruster/directional/east{
+	pixel_x = 29
+	},
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/life_support)
 "bO" = (
 /obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
 /obj/structure/table/optable,
@@ -923,6 +959,15 @@
 "cq" = (
 /turf/closed/wall/r_wall/plastitanium/syndicate,
 /area/shuttle/overmap_ship/argos/hallway)
+"cr" = (
+/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
+/obj/machinery/telecomms/allinone/ship,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/life_support)
+"cs" = (
+/obj/machinery/airalarm/directional/north,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/power)
 "ct" = (
 /obj/structure/cable,
 /turf/closed/wall/r_wall/plastitanium/syndicate,
@@ -1010,6 +1055,21 @@
 "cB" = (
 /turf/closed/wall/r_wall/plastitanium/syndicate,
 /area/shuttle/overmap_ship/argos/bridge)
+"cC" = (
+/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
+/obj/machinery/atmospherics/pipe/smart/manifold4w/supply/hidden/layer4,
+/obj/structure/cable,
+/obj/machinery/door/window/brigdoor/left/directional/west{
+	req_access = list("cent_general")
+	},
+/obj/machinery/airalarm/directional/north,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/life_support)
+"cD" = (
+/obj/structure/cable,
+/obj/machinery/power/apc/auto_name/directional/north,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/engineering/life_support)
 "cE" = (
 /obj/structure/cable,
 /obj/machinery/overmap_autocannon_loader/plasma,
@@ -1044,11 +1104,18 @@
 /obj/structure/secure_safe/directional/east,
 /turf/open/floor/carpet/royalblack,
 /area/shuttle/overmap_ship/argos/cabin)
-"cK" = (
-/obj/structure/fake_stairs/directional/west{
-	color = "#6d6e73"
-	},
+"cJ" = (
+/obj/structure/closet/wall/fire/directional/north,
+/obj/machinery/light/directional/south,
 /turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/argos/hallway)
+"cK" = (
+/obj/machinery/firealarm/directional/south,
+/obj/machinery/computer/overmap_weapon_console{
+	dir = 4
+	},
+/obj/machinery/overmap_cruise_controller/directional/west,
+/turf/open/floor/iron/dark/diagonal,
 /area/shuttle/overmap_ship/argos/bridge)
 "cL" = (
 /obj/machinery/atmospherics/pipe/smart/manifold4w/supply/hidden/layer4,
@@ -1163,13 +1230,6 @@
 	},
 /turf/open/floor/wood,
 /area/shuttle/overmap_ship/argos/cabin)
-"dc" = (
-/obj/machinery/computer/overmap_navigation/argos,
-/obj/effect/turf_decal/siding/dark/end{
-	dir = 8
-	},
-/turf/open/floor/iron/dark/diagonal,
-/area/shuttle/overmap_ship/argos/bridge)
 "dd" = (
 /obj/machinery/computer/overmap_bluespace/argos,
 /obj/effect/turf_decal/siding/dark/end{
@@ -1193,14 +1253,6 @@
 	dir = 4
 	},
 /turf/open/floor/iron/dark/diagonal,
-/area/shuttle/overmap_ship/argos/cabin)
-"dk" = (
-/obj/structure/table/wood,
-/obj/effect/turf_decal/siding/wood/end{
-	dir = 1
-	},
-/obj/machinery/fax/admin,
-/turf/open/floor/wood,
 /area/shuttle/overmap_ship/argos/cabin)
 "dl" = (
 /obj/structure/lattice/catwalk,
@@ -1238,29 +1290,6 @@
 /obj/machinery/light/directional/north,
 /turf/open/floor/iron/white/diagonal,
 /area/shuttle/overmap_ship/argos/medbay)
-"dr" = (
-/obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
-	dir = 8
-	},
-/turf/open/floor/carpet/royalblack,
-/area/shuttle/overmap_ship/argos/cabin)
-"ds" = (
-/obj/machinery/firealarm/directional/south,
-/obj/machinery/computer/overmap_weapon_console{
-	dir = 4
-	},
-/turf/open/floor/iron/dark/diagonal,
-/area/shuttle/overmap_ship/argos/bridge)
-"du" = (
-/obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
-/obj/machinery/airalarm/directional/west{
-	req_access = list("cent_general")
-	},
-/obj/machinery/overmap_drop_launcher{
-	launcher_number = 2
-	},
-/turf/open/floor/iron/dark/smooth_large,
-/area/shuttle/overmap_ship/argos/engineering/power)
 "dv" = (
 /obj/machinery/firealarm/directional/west,
 /obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
@@ -1300,9 +1329,9 @@ tI
 tI
 "}
 (2,1,1) = {"
-bz
-bz
-bz
+cA
+aJ
+aJ
 cA
 cA
 bz
@@ -1324,10 +1353,10 @@ ae
 tI
 "}
 (3,1,1) = {"
-bz
-dc
-cV
+aJ
 aO
+cV
+an
 cB
 cw
 ch
@@ -1341,17 +1370,17 @@ aW
 aV
 af
 ae
-aN
+cs
 cW
-du
+bG
 dv
 aa
 "}
 (4,1,1) = {"
-bz
+aJ
 dd
 cU
-cK
+aq
 cB
 cx
 ch
@@ -1372,7 +1401,7 @@ av
 aa
 "}
 (5,1,1) = {"
-bz
+aJ
 df
 cZ
 cM
@@ -1400,7 +1429,7 @@ dl
 aU
 cA
 cN
-ds
+cK
 br
 cp
 ci
@@ -1485,14 +1514,14 @@ ba
 bg
 aZ
 ap
-aq
+cC
 aH
 aB
 ar
 ab
 "}
 (10,1,1) = {"
-bz
+aL
 aQ
 da
 cR
@@ -1516,7 +1545,7 @@ al
 aa
 "}
 (11,1,1) = {"
-bz
+aL
 dj
 db
 cS
@@ -1533,17 +1562,17 @@ bq
 bi
 aZ
 ap
-aS
+cD
 aI
 az
 am
 aa
 "}
 (12,1,1) = {"
-bz
-dk
+aL
+aS
 ah
-dr
+aA
 cI
 cz
 cv
@@ -1558,15 +1587,15 @@ aZ
 aZ
 aX
 aR
-aL
-aA
-an
+cr
+bN
+bE
 aa
 "}
 (13,1,1) = {"
-bz
-bz
-bz
+aN
+aL
+aL
 cz
 cz
 cz
@@ -1581,7 +1610,7 @@ bj
 ba
 aU
 ap
-aJ
+cJ
 ap
 ap
 ap

@@ -53,10 +53,10 @@ export function Annunciator({ data }: { data: NavigationData }) {
       lit: data.speed > 0.05 && (!data.engines_running || data.engines <= 0),
     },
     {
-      label: 'АВАР',
-      title: 'Аварийное торможение маневровыми двигателями',
-      tone: 'bad',
-      lit: !!data.emergency_braking,
+      label: 'СТАБ',
+      title: 'Гашение вращения',
+      tone: 'good',
+      lit: !!data.stabilizing,
     },
     {
       label: 'АВТО',

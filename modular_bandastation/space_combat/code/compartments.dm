@@ -6,10 +6,10 @@
 #define COMPARTMENT_SAMPLE_TICKS 5
 
 /obj/docking_port/mobile/overmap_ship
-	/// Mapped hull contour, normalised to a north-facing port.
+	/// Mapped hull contour with the ship's nose at the top.
 	var/list/radar_outline
 
-/** Project all owned decks onto the north-facing radar silhouette. */
+/** Project all owned decks into nose-relative coordinates for the chart's heading rotation. */
 /obj/docking_port/mobile/overmap_ship/proc/radar_hull_outline()
 	if(radar_outline)
 		return radar_outline
@@ -18,19 +18,24 @@
 	var/max_y = -INFINITY
 	var/list/bounds = return_coords()
 	var/list/decks = length(owned_z_levels) > 1 ? owned_z_levels : list(z)
+	var/list/nose = dir2offset(preferred_direction || NORTH)
+	var/nose_x = nose[1]
+	var/nose_y = nose[2]
 	for(var/level in decks)
 		for(var/turf/tile as anything in block(bounds[1], bounds[2], level, bounds[3], bounds[4], level))
 			if(!shuttle_areas[get_area(tile)])
 				continue
-			var/list/offset = rotated_offset(tile, NORTH)
-			var/row_y = offset[2]
+			var/dx = tile.x - x
+			var/dy = tile.y - y
+			var/row_y = dx * nose_x + dy * nose_y
+			var/row_x = dx * nose_y - dy * nose_x
 			var/key = "[row_y]"
 			var/list/band = bands[key]
 			if(band)
-				band[1] = min(band[1], offset[1])
-				band[2] = max(band[2], offset[1])
+				band[1] = min(band[1], row_x)
+				band[2] = max(band[2], row_x)
 			else
-				bands[key] = list(offset[1], offset[1])
+				bands[key] = list(row_x, row_x)
 			min_y = min(min_y, row_y)
 			max_y = max(max_y, row_y)
 	if(!length(bands))

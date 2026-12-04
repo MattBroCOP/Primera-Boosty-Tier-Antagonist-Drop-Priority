@@ -103,12 +103,15 @@
 		return FALSE
 	if(!ready || cancelled || revision != navigation.control_revision)
 		if(revision == navigation.control_revision)
-			navigation.stop("Отлёт прерван: нет тяги")
+			navigation.advance()
+			navigation.clear_flight_order("Отлёт прерван: нет тяги")
 		return FALSE
-	navigation.throttle = 50
-	. = navigation.sail()
-	if(instant && .)
-		navigation.status = launching ? "Взлёт завершён" : "Расстыковка завершена"
+	if(navigation.autopilot.is_active() && navigation.flight_destination())
+		navigation.helm_engaged = TRUE
+		navigation.status = "Автопилот: продолжение маршрута"
+	else
+		navigation.clear_flight_order(launching ? "Взлёт завершён" : "Расстыковка завершена")
+	return TRUE
 
 /** Release the passages and jolt the hull only after native preflight accepts the move. */
 /datum/overmap/operation/berth/departure/proc/commit(obj/docking_port/stationary/overmap_berth/standard/slot, obj/docking_port/stationary/overmap_site/standard/berth, instant)

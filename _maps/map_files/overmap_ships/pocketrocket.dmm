@@ -10,14 +10,17 @@
 /turf/open/floor/carpet/green,
 /area/shuttle/overmap_ship/pocketrocket/crew/canteen)
 "ab" = (
-/obj/machinery/door/airlock/overmap_docking/ship{
-	dir = 2
+/obj/structure/chair/comfy/shuttle{
+	dir = 4;
+	name = "Helmsman"
 	},
-/obj/structure/fans/tiny,
-/obj/effect/mapping_helpers/airlock/access/all/expedition/general,
-/obj/effect/mapping_helpers/airlock/autoname,
-/turf/open/floor/plating,
-/area/shuttle/overmap_ship/pocketrocket/cargo)
+/obj/effect/decal/cleanable/dirt,
+/obj/item/radio/intercom{
+	pixel_y = 22;
+	pixel_x = 28
+	},
+/turf/open/floor/carpet/black,
+/area/shuttle/overmap_ship/pocketrocket/bridge)
 "ac" = (
 /obj/structure/cable,
 /obj/machinery/light,
@@ -50,15 +53,6 @@
 /obj/machinery/airalarm/directional/north,
 /turf/open/floor/iron,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
-"af" = (
-/obj/effect/turf_decal/stripes/line,
-/obj/effect/turf_decal/stripes/full,
-/obj/machinery/atmospherics/components/tank/air{
-	pixel_x = 4;
-	open_ports = 15
-	},
-/turf/open/floor/iron,
-/area/shuttle/overmap_ship/pocketrocket/cargo)
 "ag" = (
 /obj/machinery/light,
 /obj/effect/turf_decal/stripes/line,
@@ -68,9 +62,13 @@
 /turf/open/floor/iron,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
 "ah" = (
+/obj/machinery/ship_engine/thruster/directional/south,
 /obj/effect/turf_decal/stripes/line,
-/obj/machinery/suit_storage_unit/engine,
 /obj/effect/turf_decal/stripes/full,
+/obj/machinery/atmospherics/components/tank/air{
+	pixel_x = 4;
+	open_ports = 15
+	},
 /turf/open/floor/iron,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
 "ai" = (
@@ -185,16 +183,7 @@
 /turf/open/floor/carpet/black,
 /area/shuttle/overmap_ship/pocketrocket/bridge)
 "av" = (
-/obj/machinery/computer/overmap_transponder/pocketrocket{
-	dir = 2
-	},
-/turf/open/floor/carpet/black,
-/area/shuttle/overmap_ship/pocketrocket/bridge)
-"aw" = (
-/obj/machinery/computer/overmap_bluespace,
-/turf/open/floor/carpet/black,
-/area/shuttle/overmap_ship/pocketrocket/bridge)
-"ax" = (
+/obj/machinery/ship_engine/thruster/directional/north,
 /obj/effect/decal/cleanable/dirt,
 /obj/machinery/power/port_gen/pacman,
 /obj/effect/turf_decal/stripes/full,
@@ -202,6 +191,28 @@
 /obj/item/stack/sheet/mineral/plasma/thirty,
 /turf/open/floor/plating,
 /area/shuttle/overmap_ship/pocketrocket/maintenance/central)
+"ax" = (
+/obj/machinery/ship_engine/thruster/directional/south,
+/obj/machinery/sleeper{
+	dir = 4
+	},
+/obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
+	dir = 1
+	},
+/obj/machinery/firealarm{
+	dir = 4;
+	pixel_x = -26
+	},
+/obj/item/storage/medkit/regular,
+/turf/open/floor/iron/grimy,
+/area/shuttle/overmap_ship/pocketrocket/crew)
+"ay" = (
+/obj/machinery/ship_engine/thruster/directional/north,
+/obj/machinery/overmap_bluespace_drive{
+	charges = 2
+	},
+/turf/open/floor/wood,
+/area/shuttle/overmap_ship/pocketrocket/crew/canteen)
 "az" = (
 /obj/structure/cable,
 /obj/machinery/light/small{
@@ -210,13 +221,46 @@
 /obj/machinery/power/smes/ship,
 /turf/open/floor/plating,
 /area/shuttle/overmap_ship/pocketrocket/maintenance/central)
-"aC" = (
-/obj/machinery/airalarm/directional/north,
-/obj/machinery/overmap_bluespace_drive{
-	charges = 2
+"aA" = (
+/obj/machinery/ship_engine/thruster/directional/east,
+/obj/structure/toilet{
+	dir = 8
 	},
-/turf/open/floor/wood,
-/area/shuttle/overmap_ship/pocketrocket/crew/canteen)
+/obj/machinery/shower{
+	pixel_y = 14;
+	pixel_x = 6
+	},
+/obj/structure/sink{
+	pixel_x = -10;
+	pixel_y = 18
+	},
+/obj/structure/mirror{
+	pixel_y = -32
+	},
+/obj/machinery/light/small{
+	dir = 4
+	},
+/turf/open/floor/mineral/titanium,
+/area/shuttle/overmap_ship/pocketrocket/crew)
+"aB" = (
+/obj/machinery/computer/overmap_transponder/pocketrocket{
+	dir = 2
+	},
+/turf/open/floor/carpet/black,
+/area/shuttle/overmap_ship/pocketrocket/bridge)
+"aC" = (
+/obj/machinery/button/door{
+	id = "shutterspocket";
+	name = "Exterior Windows";
+	pixel_x = -6;
+	pixel_y = 22
+	},
+/obj/machinery/ship_engine/thruster/directional/east{
+	pixel_y = 28;
+	pixel_x = 29
+	},
+/turf/open/floor/carpet/black,
+/area/shuttle/overmap_ship/pocketrocket/bridge)
 "aD" = (
 /obj/effect/turf_decal/stripes/line,
 /obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
@@ -233,21 +277,8 @@
 /turf/open/floor/iron,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
 "aF" = (
-/obj/machinery/button/door{
-	id = "shutterspocket";
-	name = "Exterior Windows";
-	pixel_x = -6;
-	pixel_y = 22
-	},
-/obj/structure/chair/comfy/shuttle{
-	dir = 4;
-	name = "Helmsman"
-	},
-/obj/effect/decal/cleanable/dirt,
-/obj/item/radio/intercom{
-	pixel_y = 22;
-	pixel_x = 28
-	},
+/obj/machinery/computer/overmap_bluespace,
+/obj/machinery/overmap_cruise_controller/directional/north,
 /turf/open/floor/carpet/black,
 /area/shuttle/overmap_ship/pocketrocket/bridge)
 "aH" = (
@@ -260,20 +291,6 @@
 /obj/effect/decal/cleanable/dirt,
 /turf/open/floor/iron,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
-"aI" = (
-/obj/machinery/sleeper{
-	dir = 4
-	},
-/obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2{
-	dir = 1
-	},
-/obj/machinery/firealarm{
-	dir = 4;
-	pixel_x = -26
-	},
-/obj/item/storage/medkit/regular,
-/turf/open/floor/iron/grimy,
-/area/shuttle/overmap_ship/pocketrocket/crew)
 "aJ" = (
 /obj/machinery/light/small{
 	dir = 1
@@ -321,6 +338,14 @@
 	},
 /turf/closed/wall/mineral/titanium/nodiagonal,
 /area/shuttle/overmap_ship/pocketrocket/maintenance/central)
+"aO" = (
+/obj/machinery/door/airlock/overmap_docking/ship{
+	dir = 2
+	},
+/obj/structure/fans/tiny,
+/obj/effect/mapping_helpers/airlock/autoname,
+/turf/open/floor/plating,
+/area/shuttle/overmap_ship/pocketrocket/cargo)
 "aP" = (
 /obj/structure/cable,
 /obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden/layer2{
@@ -366,6 +391,51 @@
 /area/shuttle/overmap_ship/pocketrocket/crew/canteen)
 "aU" = (
 /obj/machinery/atmospherics/components/unary/vent_scrubber/on/layer2,
+/turf/open/floor/wood,
+/area/shuttle/overmap_ship/pocketrocket/crew/canteen)
+"aV" = (
+/obj/effect/turf_decal/stripes/line,
+/obj/machinery/atmospherics/components/unary/thermomachine/heater/on{
+	dir = 8;
+	piping_layer = 4
+	},
+/turf/open/floor/iron,
+/area/shuttle/overmap_ship/pocketrocket/cargo)
+"aW" = (
+/obj/structure/cable,
+/obj/machinery/atmospherics/pipe/smart/simple/supply/hidden/layer4{
+	dir = 8
+	},
+/obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden/layer2{
+	dir = 4
+	},
+/obj/effect/decal/cleanable/dirt,
+/obj/machinery/light{
+	dir = 1
+	},
+/turf/open/floor/iron,
+/area/shuttle/overmap_ship/pocketrocket/cargo)
+"aX" = (
+/obj/structure/cable,
+/obj/machinery/power/apc/auto_name/directional/north,
+/obj/effect/decal/cleanable/dirt,
+/obj/machinery/suit_storage_unit/engine,
+/obj/effect/turf_decal/stripes/full,
+/turf/open/floor/iron,
+/area/shuttle/overmap_ship/pocketrocket/cargo)
+"bb" = (
+/obj/structure/table/wood,
+/obj/machinery/recharger{
+	pixel_x = 10
+	},
+/obj/machinery/cell_charger{
+	pixel_x = -8
+	},
+/obj/structure/extinguisher_cabinet{
+	pixel_x = 26
+	},
+/obj/effect/decal/cleanable/dirt,
+/obj/machinery/airalarm/directional/south,
 /turf/open/floor/wood,
 /area/shuttle/overmap_ship/pocketrocket/crew/canteen)
 "bi" = (
@@ -478,15 +548,6 @@
 /obj/effect/decal/cleanable/dirt,
 /turf/open/floor/wood,
 /area/shuttle/overmap_ship/pocketrocket/crew/canteen)
-"mI" = (
-/obj/structure/cable,
-/obj/machinery/light{
-	dir = 1
-	},
-/obj/machinery/power/apc/auto_name/directional/north,
-/obj/effect/decal/cleanable/dirt,
-/turf/open/floor/iron,
-/area/shuttle/overmap_ship/pocketrocket/cargo)
 "nc" = (
 /turf/open/floor/plating,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
@@ -541,20 +602,6 @@
 /obj/machinery/door/firedoor,
 /turf/open/floor/carpet/black,
 /area/shuttle/overmap_ship/pocketrocket/bridge)
-"uS" = (
-/obj/structure/table/wood,
-/obj/machinery/recharger{
-	pixel_x = 10
-	},
-/obj/machinery/cell_charger{
-	pixel_x = -8
-	},
-/obj/structure/extinguisher_cabinet{
-	pixel_x = 26
-	},
-/obj/effect/decal/cleanable/dirt,
-/turf/open/floor/wood,
-/area/shuttle/overmap_ship/pocketrocket/crew/canteen)
 "uX" = (
 /obj/structure/cable,
 /obj/machinery/door/airlock/external{
@@ -580,17 +627,6 @@
 "wH" = (
 /turf/closed/wall/mineral/titanium/nodiagonal,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
-"ym" = (
-/obj/structure/cable,
-/obj/machinery/atmospherics/pipe/smart/simple/supply/hidden/layer4{
-	dir = 8
-	},
-/obj/machinery/atmospherics/pipe/smart/simple/scrubbers/hidden/layer2{
-	dir = 4
-	},
-/obj/effect/decal/cleanable/dirt,
-/turf/open/floor/iron,
-/area/shuttle/overmap_ship/pocketrocket/cargo)
 "BZ" = (
 /turf/closed/wall/mineral/titanium/nodiagonal,
 /area/shuttle/overmap_ship/pocketrocket/crew)
@@ -608,26 +644,6 @@
 	},
 /turf/open/floor/plating,
 /area/shuttle/overmap_ship/pocketrocket/maintenance/central)
-"Ib" = (
-/obj/structure/toilet{
-	dir = 8
-	},
-/obj/machinery/shower{
-	pixel_y = 14;
-	pixel_x = 6
-	},
-/obj/structure/sink{
-	pixel_x = -10;
-	pixel_y = 18
-	},
-/obj/structure/mirror{
-	pixel_y = -32
-	},
-/obj/machinery/light/small{
-	dir = 4
-	},
-/turf/open/floor/mineral/titanium,
-/area/shuttle/overmap_ship/pocketrocket/crew)
 "Jh" = (
 /obj/structure/cable,
 /obj/machinery/atmospherics/pipe/smart/manifold/supply/hidden/layer4,
@@ -650,9 +666,6 @@
 "KO" = (
 /turf/closed/wall/mineral/titanium,
 /area/shuttle/overmap_ship/pocketrocket/cargo)
-"Qd" = (
-/turf/closed/wall/mineral/titanium,
-/area/shuttle/overmap_ship/pocketrocket/maintenance/central)
 "QX" = (
 /obj/structure/cable,
 /obj/machinery/atmospherics/pipe/smart/manifold/scrubbers/hidden/layer2{
@@ -685,12 +698,12 @@ ai
 ai
 wH
 am
-wH
+ak
 bi
 "}
 (2,1,1) = {"
 bi
-Qd
+bU
 bU
 aN
 aj
@@ -703,13 +716,13 @@ KO
 (3,1,1) = {"
 bi
 bU
-ax
+av
 ao
 ar
 aK
 wH
 ap
-af
+ah
 wH
 "}
 (4,1,1) = {"
@@ -744,8 +757,8 @@ bU
 bU
 bU
 wH
-ym
-ah
+aW
+aV
 KO
 "}
 (7,1,1) = {"
@@ -755,7 +768,7 @@ aS
 lE
 at
 hS
-mI
+aX
 QX
 an
 wH
@@ -770,7 +783,7 @@ sv
 gd
 aH
 aE
-ab
+aO
 "}
 (9,1,1) = {"
 bi
@@ -787,12 +800,12 @@ ak
 (10,1,1) = {"
 bi
 hS
-aC
+ay
 WU
-uS
+bb
 BZ
 rw
-aI
+ax
 BZ
 bi
 "}
@@ -810,7 +823,7 @@ bi
 "}
 (12,1,1) = {"
 JW
-av
+aB
 aq
 cW
 JW
@@ -822,30 +835,30 @@ bi
 "}
 (13,1,1) = {"
 JW
-aw
+aF
 nu
 ac
 JW
 bi
 BZ
-Ib
+aA
 BZ
 bi
 "}
 (14,1,1) = {"
-lC
 JW
-aF
+aC
+ab
 wv
 jp
 bi
 gK
 BZ
-gK
+BZ
 bi
 "}
 (15,1,1) = {"
-bi
+JW
 JW
 au
 fr

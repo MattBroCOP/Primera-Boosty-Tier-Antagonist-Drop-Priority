@@ -203,7 +203,7 @@
 	return passive_radar_range() > 0 && !!radar_power_source()
 
 /datum/overmap/navigation/space/radar_power_source()
-	if(!is_operational() || current_jump())
+	if(!is_operational() || !cruise_system_available(OVERMAP_CRUISE_RADAR) || current_jump())
 		return null
 	for(var/obj/machinery/computer/overmap_navigation/device as anything in vessel.radar_consoles)
 		if(!QDELETED(device) && device.anchored && !device.panel_open && device.is_operational && vessel.shuttle_areas[get_area(device)])

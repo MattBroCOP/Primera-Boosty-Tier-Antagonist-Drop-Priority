@@ -1687,6 +1687,22 @@
 			"authors": ["dj-34"],
 			"source": null,
 			"changes": "Ambient track provided to the project as In Bluespace.wav (24-bit stereo 44.1 kHz, 85.7 s); encoded to stereo OGG Vorbis without other changes."
+		},
+		{
+			"path": "modular_bandastation/overmap/icons/ship_thruster.dmi",
+			"sha256": "438ae6fd77a5f415bec9a1409f8208f56c4374c6dffe1d0875f3691116d703c6",
+			"license": "CC-BY-SA-3.0",
+			"authors": ["BandaStation contributors"],
+			"source": null,
+			"changes": "Two display states sharing their north or south artwork across the corresponding diagonal mounts."
+		},
+		{
+			"path": "modular_bandastation/overmap/icons/cruise_controller.dmi",
+			"sha256": "ae1771195cc65949bb1340c7e8195c023dcb1cb09f57b17eb822d385f772cb97",
+			"license": "CC-BY-SA-3.0",
+			"authors": ["BandaStation contributors"],
+			"source": {"attribution": "modular_bandastation/overmap/ATTRIBUTION.md#контроллер-крейсерской-тяги"},
+			"changes": "Original wall-mounted ship terminal in two power states and four directions."
 		}
 	]
 }

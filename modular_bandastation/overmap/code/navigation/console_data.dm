@@ -6,6 +6,8 @@
 
 /** Build each requested layer once, even when several consoles open just after an invalidation. */
 /datum/overmap/navigation/space/proc/console_chart_snapshot(include_navigation, include_weapon_effects)
+	if(!cruise_system_available(OVERMAP_CRUISE_RADAR))
+		return list("ship_contacts" = cruise_echoes)
 	if(!console_snapshot || world.time >= console_snapshot_expires)
 		console_snapshot = list("ship_contacts" = observer.ship_echo_data())
 		console_snapshot_expires = world.time + OVERMAP_GUNNERY_REFRESH

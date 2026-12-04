@@ -18,35 +18,25 @@
 /datum/unit_test/overmap_docking/power/dead_grid
 
 /datum/unit_test/overmap_docking/power/dead_grid/Run()
-	TEST_ASSERT(!navigation.command_emergency_brake(), "An unmetered engine bay must not let a hull with a dead equipment grid engage emergency braking")
+	TEST_ASSERT(!ship.has_power(), "An unmetered engine bay must not energize a hull with a dead equipment grid")
 
-/// Losing equipment power after the brake order leaves only passive hull drag.
+/// A lost equipment grid must leave a powerless hull drifting even after a brake order.
 /datum/unit_test/overmap_docking/power/grid_loss
 
 /datum/unit_test/overmap_docking/power/grid_loss/Run()
 	hull_area.power_equip = TRUE
-	TEST_ASSERT(navigation.command_emergency_brake(), "A live equipment grid must allow emergency braking")
-	var/list/powered_step = navigation.propulsion_step(1, 0)
-	var/powered_velocity = powered_step[3]
+	TEST_ASSERT(ship.has_power(), "The fixture must start with a live equipment grid")
 	hull_area.power_equip = FALSE
-	var/list/unpowered_step = navigation.propulsion_step(1, 0)
-	var/unpowered_velocity = unpowered_step[3]
-	navigation.emergency_braking = FALSE
-	var/list/passive_step = navigation.propulsion_step(1, 0)
-	TEST_ASSERT_EQUAL(unpowered_velocity, passive_step[3], "An existing emergency-brake order must fall back to passive drag when the equipment grid loses power")
-	TEST_ASSERT(unpowered_velocity > powered_velocity, "Live emergency thrusters must decelerate the hull more than passive drag")
+	navigation.request_brake()
+	navigation.sector.advance_to(world.time + 1 SECONDS)
+	TEST_ASSERT_EQUAL(navigation.motion.velocity_x, 1, "An unfunded brake order must preserve drift")
 
 /// Hulls entirely configured for unmetered power retain their native free-power behaviour.
 /datum/unit_test/overmap_docking/unmetered_power
 
 /datum/unit_test/overmap_docking/unmetered_power/Run()
 	hull_area.power_equip = FALSE
-	navigation.sector.set_ship_velocity(navigation, 1, 0)
-	var/list/passive_step = navigation.propulsion_step(1, 0)
-	var/passive_velocity = passive_step[3]
-	TEST_ASSERT(navigation.command_emergency_brake(), "A hull without any metered compartments must retain free emergency-thruster power")
-	var/list/powered_step = navigation.propulsion_step(1, 0)
-	TEST_ASSERT(powered_step[3] < passive_velocity, "The free-power hull must actually gain emergency-thruster deceleration")
+	TEST_ASSERT(ship.has_power(), "A hull without any metered compartments must retain free equipment power")
 
 /// A powered helm's limited forecast and its physical exterior must follow the same sector step.
 /datum/unit_test/overmap_docking/sector_flight/Run()
@@ -78,6 +68,7 @@
 	var/obj/machinery/power/shuttle_engine/auxiliary = allocate(/obj/machinery/power/shuttle_engine, get_turf(ship))
 	auxiliary.engine_power = 0.1
 	auxiliary.anchored = TRUE
+	auxiliary.engine_state = initial(auxiliary.engine_state)
 	auxiliary.connect_to_shuttle(TRUE, ship)
 	TEST_ASSERT(navigation.set_engines_running(TRUE) && navigation.command_throttle(50), "The real helm must engage the available engines.")
 	var/list/full_forecast = navigation.predict_trajectory()
@@ -93,6 +84,52 @@
 	TEST_ASSERT(abs(x - limited_forecast[1]["x"]) < 0.02 && abs(navigation.motion.sector_y - limited_forecast[1]["y"]) < 0.02, "At the same constant order and available thrust, the sector must reach the displayed 20-second position.")
 	chart.advance_to(start + 20 SECONDS)
 	TEST_ASSERT_EQUAL(navigation.motion.sector_x, x, "Reading the sector again at the same time cannot move the hull twice.")
+	var/vx = state.velocity_x
+	TEST_ASSERT(navigation.command_throttle(0), "Neutral is a valid throttle order")
+	var/list/coast = navigation.predict_trajectory()
+	TEST_ASSERT(vx > 0 && length(coast) == 3 && !navigation.braking && !navigation.helm_engaged && abs(coast[1]["x"] - (x + 20 * vx)) < 0.02, "The released throttle must forecast inertial flight without the helm")
+	chart.advance_to(start + 25 SECONDS)
+	TEST_ASSERT(state.velocity_x == vx && abs(state.sector_x - (x + 5 * vx)) < 0.02, "Neutral must preserve the attained speed and continue moving")
+
+/// A long tick keeps the full elapsed time and the same curved motion as individual ticks.
+/datum/unit_test/overmap_docking/newtonian_long_tick
+
+/datum/unit_test/overmap_docking/newtonian_long_tick/Run()
+	var/datum/overmap/sector/space/chart = navigation.sector
+	var/datum/overmap/motion/state = navigation.motion
+	TEST_ASSERT(navigation.set_engines_running(TRUE) && navigation.command_throttle(100), "Start from a real powered helm order")
+	var/start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 0, 3, 0, start, 20)
+	chart.advance_to(start + 5 SECONDS)
+	var/long_x = state.sector_x
+	var/long_y = state.sector_y
+	var/long_vx = state.velocity_x
+	var/long_vy = state.velocity_y
+	TEST_ASSERT(abs(state.heading - 100) < 0.01 && state.angular_velocity == 20 && long_vx > 3 && long_vy > 0, "Inertial spin and rotating thrust must affect different state components")
+	start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 0, 3, 0, start, 20)
+	for(var/interval in 1 to 50)
+		chart.advance_to(start + interval)
+	TEST_ASSERT(abs(state.sector_x - long_x) < 0.01 && abs(state.sector_y - long_y) < 0.01 && abs(state.velocity_x - long_vx) < 0.01 && abs(state.velocity_y - long_vy) < 0.01, "A five-second stall must agree with 0.1-second samples")
+	TEST_ASSERT(navigation.set_engines_running(FALSE) && !navigation.helm_engaged, "Switching off the main drive must release its order")
+	start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 350, 0.01, -0.02, start, 20)
+	chart.advance_to(start + 1 SECONDS)
+	TEST_ASSERT(state.velocity_x == 0.01 && state.velocity_y == -0.02 && state.angular_velocity == 20, "Power loss must preserve both linear components below the dock speed and preserve spin")
+	TEST_ASSERT(abs(state.sector_x - 0.01) < 0.001 && abs(state.sector_y + 0.02) < 0.001 && abs(state.heading - 10) < 0.01, "Slow coasting motion must move and rotate through north")
+	TEST_ASSERT(!navigation.can_dock(site, navigation.control_revision), "A berth cannot accept a spinning hull even below the linear tolerance")
+	chart.set_ship_velocity(navigation, 0.01, -0.02, 0)
+	TEST_ASSERT(navigation.can_dock(site, navigation.control_revision), "The same low linear speed permits docking without spin")
+	start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 90, 0, 0, start, -10)
+	chart.advance_to(start + 2 SECONDS)
+	TEST_ASSERT(state.sector_x == 0 && state.sector_y == 0 && abs(state.heading - 70) < 0.01 && state.angular_velocity == -10, "Spin alone must turn the hull in place")
+	start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 90, 300, 0, start, 20)
+	var/datum/overmap/terrain/obstacle = allocate(__IMPLIED_TYPE__, 120, -40, 120, 40)
+	chart.contacts += obstacle
+	chart.advance_to(start + 5 SECONDS)
+	TEST_ASSERT(state.sector_x > 0 && state.sector_x < 120 && !state.speed && !state.angular_velocity, "A long tick must sweep through a fast collision and clear momentum at impact")
 
 /// The engineer sheds only the hull's ordinary loads and restores them in order.
 /datum/unit_test/overmap_docking/power/quiet_recovery/Run()

@@ -111,8 +111,8 @@
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact/deliver(seconds_per_tick)
 	if(!parents[1] || !nodes[1] || (plasma_moles <= 0 && !sublimate_sheet()))
 		return
-	var/fuel_per_output = OVERMAP_COMPACT_HYDROGEN_RATE * (overdrive ? OVERMAP_COMPACT_OVERDRIVE_FUEL : 1)
-	var/wanted = min(fuel_per_output * target / 100 * (overdrive ? OVERMAP_COMPACT_OVERDRIVE_OUTPUT : 1), injection_limit) * seconds_per_tick
+	var/fuel_per_output = OVERMAP_COMPACT_HYDROGEN_RATE * (overdrive_loaded ? OVERMAP_COMPACT_OVERDRIVE_FUEL : 1)
+	var/wanted = min(fuel_per_output * target / 100 * (overdrive_loaded ? OVERMAP_COMPACT_OVERDRIVE_OUTPUT : 1), injection_limit) * seconds_per_tick
 	var/datum/gas_mixture/inlet = airs[1]
 	var/datum/gas_mixture/burned = wanted > 0 ? inlet.remove_specific(/datum/gas/hydrogen, wanted) : null
 	var/hydrogen = burned?.moles[/datum/gas/hydrogen]
@@ -138,7 +138,7 @@
 
 /// Casing heat from the catalytic reaction, including the cost of pushing extra plasma through it.
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact/thermal_watts()
-	return nominal_power * (0.042 * min(1, output / (OVERMAP_CORE_IDLE_LEVEL / 100)) + 0.006 * output + 0.105 * max(0, output - 1) + (overdrive_active() ? 0.05 * output : 0))
+	return nominal_power * (0.042 * min(1, output / (OVERMAP_CORE_IDLE_LEVEL / 100)) + 0.006 * output + 0.105 * max(0, output - 1) + (overdrive_loaded && overdrive_active() ? 0.05 * output : 0))
 
 /// A lateral exchanger accepts heat from the casing without mixing the three gas circuits.
 /obj/machinery/atmospherics/components/binary/overmap_fusion_core/plasma/compact/cool_casing(seconds_per_tick)

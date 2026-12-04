@@ -39,6 +39,16 @@
 
 Виды с борта и с поверхности, анимации, спрайты и звуковые эффекты взяты из Voidcrew. Автор Jackriip и участники Voidcrew. Код адаптирован под навигацию, освещение, профили планет и перемещение шаттлов Primera по AGPL-3.0. Файлы DMI и OGG перенесены без изменений по CC BY-SA 3.0. Пути и контрольные суммы указаны в `ASSETS.json`. [Voidcrew PR #588](https://github.com/voidcrew/Voidcrew/pull/588) · [Лицензия исходной ревизии](https://github.com/voidcrew/Voidcrew/blob/5e0a0d9dbfb307bed03c95301e80f53d3336f8b4/README.md#license).
 
+## Маневровые двигатели
+
+Оригинальная панель для BandaStation в `icons/ship_thruster.dmi`.
+Для прямых направлений исходные северные спрайты повёрнуты без перерисовки. Диагональные крепления используют северный или южный кадр.
+Лицензия CC BY-SA 3.0.
+
+## Контроллер крейсерской тяги
+
+Оригинальный спрайт настенного терминала BandaStation в `icons/cruise_controller.dmi`. Лицензия CC BY-SA 3.0.
+
 ## Лицензии и авторы
 
 Исходный код и адаптации используют GNU AGPL v3; полный текст уже находится в
@@ -198,6 +208,14 @@ float32 сведена в моно PCM16; частота 48 кГц и длите
 Рычаг тяги использует прежний штатный щелчок.
 
 ### Звуки двигателя
+
+#### Крейсерская тяга
+
+| Файл | Источник и обработка |
+| --- | --- |
+| `cruise_start.ogg` | `system.ogg` и `activation.ogg` из существующего VOX, затем «Sci-Fi Large Machine Power-Up» Hybrid_V. Сведено в стерео OGG Vorbis. [Freesound 321217, CC BY 4.0](https://freesound.org/people/Hybrid_V/sounds/321217/) |
+| `cruise_stop.ogg` | «power_down.wav» themfish. Громкость снижена, материал перекодирован в стерео OGG Vorbis. [Freesound 34203, CC BY 4.0](https://freesound.org/people/themfish/sounds/34203/) |
+| `cruise_thrust.ogg` | «Jet loop 01» MickBoere, на основе «ROCKET START UP» GaryQ (CyberKineticFilms). Сведено в моно, стык сглажен, громкость снижена, перекодировано в OGG Vorbis. [Петля MickBoere, CC0](https://freesound.org/people/MickBoere/sounds/269064/) · [Оригинал GaryQ, CC BY 4.0](https://freesound.org/people/GaryQ/sounds/130202/) |
 
 `sound/engine/` содержит звуки маршевых двигателей, которые проигрывает
 `code/ships/ship_audio.dm`. Внешние варианты — исходные записи после сведения в моно,

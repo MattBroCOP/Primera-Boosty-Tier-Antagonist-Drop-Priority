@@ -15,6 +15,8 @@ import type { BooleanLike } from 'tgui-core/react';
 import { useBackend } from '../backend';
 import { Window } from '../layouts';
 import {
+  cruisePhaseLabels,
+  type CruiseTelemetry,
   type StealthTelemetry,
   stealthStatusLabel,
   weaponStatusLabels,
@@ -44,6 +46,9 @@ type Data = {
   target: number;
   output: number;
   thermal_status: string;
+  cruise?: CruiseTelemetry;
+  drive_heat_watts?: number;
+  applied_drive?: number | null;
   thrust_block_reason: string | null;
   temperature: number;
   working_temperature: number;
@@ -77,7 +82,10 @@ type Data = {
     passive_radar: SystemTelemetry;
     active_radar: SystemTelemetry;
     stealth: StealthTelemetry;
-    weapons: { name: string; status: keyof typeof weaponStatusLabels | 'quiet' }[];
+    weapons: {
+      name: string;
+      status: keyof typeof weaponStatusLabels | 'quiet';
+    }[];
   } | null;
   exhaust_pressure: number;
   room_temperature: number | null;
@@ -135,7 +143,9 @@ function QuietRunning() {
       buttons={
         <Button
           selected={enabled}
-          disabled={phase === 'recovering' || (!enabled && !data.quiet_available)}
+          disabled={
+            phase === 'recovering' || (!enabled && !data.quiet_available)
+          }
           onClick={() => act('quiet_running', { enabled: enabled ? 0 : 1 })}
         >
           {enabled ? 'Выйти' : 'Включить'}
@@ -193,6 +203,47 @@ function Reaction() {
         <LabeledList.Item label="Состояние">
           {data.thermal_status}
         </LabeledList.Item>
+        {data.cruise && (
+          <>
+            <LabeledList.Item label="Ход корабля">
+              {data.overdrive ? 'Форсаж' : cruisePhaseLabels[data.cruise.phase]}
+              {data.cruise.no_brake ? ' · нет встречной тяги' : ''}
+            </LabeledList.Item>
+            <LabeledList.Item label="Контроллер тяги">
+              {data.cruise.controller_ready ? 'Исправен' : 'Недоступен'}
+              {data.cruise.controller_ready &&
+                (data.cruise.safeties
+                  ? ' · защита включена'
+                  : ' · защита снята')}
+            </LabeledList.Item>
+            <LabeledList.Item label="Маршевая нагрузка">
+              {data.applied_drive ?? 0} % от доступной штатной тяги
+              {' · '}
+              {data.drive_heat_watts ?? 0} Вт доп. нагрева
+            </LabeledList.Item>
+            {[1, 2, 4].includes(data.cruise.phase) && (
+              <LabeledList.Item
+                label={
+                  data.cruise.phase === 1
+                    ? 'Синхронизация'
+                    : data.cruise.phase === 2
+                      ? 'Крейсерский цикл'
+                      : 'Перезагрузка'
+                }
+              >
+                <ProgressBar value={data.cruise.progress}>
+                  {data.cruise.phase === 4 && `${data.cruise.reboot} из 4 · `}
+                  {Math.ceil(data.cruise.phase_seconds)} с
+                </ProgressBar>
+              </LabeledList.Item>
+            )}
+            {(data.cruise.blocked || data.cruise.reason) && (
+              <LabeledList.Item label="Диагностика круиза">
+                {data.cruise.blocked || data.cruise.reason}
+              </LabeledList.Item>
+            )}
+          </>
+        )}
         <LabeledList.Item label="Допуск тяги">
           {data.thrust_block_reason ?? 'Ядро готово'}
         </LabeledList.Item>
@@ -229,7 +280,9 @@ function Reaction() {
             </Box>
           )}
         </LabeledList.Item>
-        <LabeledList.Item label={data.electric ? 'Задание нагревателя' : 'Цель реакции'}>
+        <LabeledList.Item
+          label={data.electric ? 'Задание нагревателя' : 'Цель реакции'}
+        >
           {data.target} %
         </LabeledList.Item>
         <LabeledList.Item label="Отдача">
@@ -255,7 +308,10 @@ function Reaction() {
                 data.warning_temperature / data.critical_temperature,
                 data.trip_temperature / data.critical_temperature,
               ],
-              bad: [data.trip_temperature / data.critical_temperature, Infinity],
+              bad: [
+                data.trip_temperature / data.critical_temperature,
+                Infinity,
+              ],
             }}
           >
             {data.temperature} °C

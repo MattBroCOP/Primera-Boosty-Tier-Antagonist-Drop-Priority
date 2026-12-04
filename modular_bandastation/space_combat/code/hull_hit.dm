@@ -74,3 +74,67 @@
 	// A full-speed impact (5 sector units/s) reaches the severe, repairable hull tear tier.
 	var/atom/struck = overmap_hull_hit(vessel, motion.heading, nearest[1] - motion.sector_x, nearest[2] - motion.sector_y, SHIP_HIT_IMPACT, impact_speed * 12)
 	overmap_ship_jolt(get_turf(struck) || get_turf(vessel), "СТОЛКНОВЕНИЕ С АСТЕРОИДОМ!", impact_speed >= 1)
+
+/// A confirmed crossing comes through the same physical hull damage as an asteroid impact.
+/datum/overmap/navigation/space/proc/cruise_impact(kind, impact_speed, bearing)
+	if(QDELETED(vessel))
+		return
+	var/atom/struck = overmap_hull_hit(vessel, motion.heading, sin(bearing), cos(bearing), SHIP_HIT_IMPACT, impact_speed * (kind == "meteors" ? 9 : 12))
+	var/message = kind == "meteors" ? "МЕТЕОРИТНЫЙ ПОТОК!" : "СТОЛКНОВЕНИЕ С АСТЕРОИДОМ!"
+	overmap_ship_jolt(get_turf(struck) || get_turf(vessel), message, TRUE)
+
+/datum/overmap/navigation/space
+	COOLDOWN_DECLARE(impact_shake_cooldown)
+	/// Strongest confirmed impact waiting for the crew cue.
+	var/pending_impact_feedback = NONE
+	/// Physical contact for the strongest impact, used for sound direction.
+	var/datum/weakref/pending_impact_location
+	/// A depleted shield is reported even when a hull impact takes priority.
+	var/pending_shield_loss = FALSE
+
+/** Group nearby hits into one crew cue without delaying damage or chart updates. */
+/datum/overmap/navigation/space/proc/queue_impact_feedback(severity, turf/impact_location, shield_lost = FALSE)
+	if(!pending_impact_feedback && !pending_shield_loss)
+		addtimer(CALLBACK(src, PROC_REF(play_impact_feedback)), OVERMAP_IMPACT_FEEDBACK_WINDOW)
+	if(severity > pending_impact_feedback)
+		pending_impact_feedback = severity
+		pending_impact_location = impact_location ? WEAKREF(impact_location) : null
+	pending_shield_loss ||= shield_lost
+
+/datum/overmap/navigation/space/proc/play_impact_feedback()
+	PRIVATE_PROC(TRUE)
+	var/severity = pending_impact_feedback
+	var/turf/impact = pending_impact_location?.resolve()
+	var/shield_lost = pending_shield_loss
+	pending_impact_feedback = NONE
+	pending_impact_location = null
+	pending_shield_loss = FALSE
+	if(QDELETED(vessel))
+		return
+
+	var/clip
+	var/volume
+	switch(severity)
+		if(OVERMAP_IMPACT_FEEDBACK_HULL)
+			clip = 'sound/effects/clang.ogg'
+			volume = 45
+		if(OVERMAP_IMPACT_FEEDBACK_HEAVY)
+			clip = 'sound/effects/meteorimpact.ogg'
+			volume = 65
+
+	var/shake = severity == OVERMAP_IMPACT_FEEDBACK_HEAVY && COOLDOWN_FINISHED(src, impact_shake_cooldown)
+	if(shake)
+		COOLDOWN_START(src, impact_shake_cooldown, OVERMAP_IMPACT_SHAKE_COOLDOWN)
+	var/list/decks = length(vessel.owned_z_levels) ? vessel.owned_z_levels : list(vessel.z)
+	for(var/deck in decks)
+		for(var/mob/living/crew as anything in SSmobs.clients_by_zlevel[deck])
+			if(!crew.client || !vessel.shuttle_areas[get_area(crew)] || !vessel.is_in_shuttle_bounds(crew))
+				continue
+			if(shield_lost)
+				to_chat(crew, span_userdanger("Защитное поле корабля выбито!"))
+			if(clip)
+				var/turf/source = impact?.z == deck && vessel.is_in_shuttle_bounds(impact) ? impact : get_turf(crew)
+				crew.playsound_local(source, clip, volume, distance_multiplier = 0.25, pressure_affected = FALSE, use_reverb = FALSE, volume_preference = /datum/preference/numeric/volume/sound_ship_ambience_volume)
+			// Keep the helm visible for players who replace shaking with a full-screen flash.
+			if(shake && !crew.client.prefs?.read_preference(/datum/preference/toggle/screen_shake_darken))
+				shake_camera(crew, 0.25 SECONDS, 0.125)

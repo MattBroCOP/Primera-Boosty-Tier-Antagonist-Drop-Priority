@@ -5,6 +5,8 @@
 	var/space_parallax_background
 	/// Optional fixed orbital planet layer, independent of the moving space background.
 	var/space_parallax_planet
+	/// Weak link to the current hull pose shared by its deck and exterior viewers.
+	var/datum/weakref/space_flight_parallax
 	/// Bluespace visual phase shared by all eyes in the area.
 	var/space_bluespace_stage = NONE
 	/// Direction of travel, retained as the tunnel fades out.
@@ -43,15 +45,16 @@
 	var/space_parallax_background
 
 /** Select an explicit native layer and notify subscribed viewers on change. */
-/area/proc/set_space_parallax_background(background, planet, bluespace_stage = NONE, bluespace_heading = NORTH)
+/area/proc/set_space_parallax_background(background, planet, bluespace_stage = NONE, bluespace_heading = NORTH, datum/weakref/flight_parallax)
 	SHOULD_CALL_PARENT(TRUE)
 	if(!bluespace_stage)
 		bluespace_heading = space_bluespace_heading
 	if(space_parallax_background == background && space_parallax_planet == planet && space_bluespace_stage == bluespace_stage \
-		&& space_bluespace_heading == bluespace_heading)
+		&& space_bluespace_heading == bluespace_heading && space_flight_parallax == flight_parallax)
 		return
 	space_parallax_background = background
 	space_parallax_planet = planet
+	space_flight_parallax = flight_parallax
 	space_bluespace_heading = bluespace_heading
 	if(space_bluespace_stage != bluespace_stage)
 		space_bluespace_from = space_bluespace_opacity()
@@ -119,7 +122,10 @@
 	if(perspective_area)
 		UnregisterSignal(perspective_area, COMSIG_AREA_SPACE_PARALLAX_CHANGED)
 	. = ..()
-	RegisterSignal(new_area, COMSIG_AREA_SPACE_PARALLAX_CHANGED, PROC_REF(space_background_changed))
+	if(new_area)
+		RegisterSignal(new_area, COMSIG_AREA_SPACE_PARALLAX_CHANGED, PROC_REF(space_background_changed))
+	else
+		update_flight_parallax_source(null)
 
 /** Refresh the viewer after its current area changes the native background profile. */
 /atom/movable/screen/parallax_home/proc/space_background_changed(datum/source)
@@ -130,12 +136,14 @@
 	var/background = overmap_parallax(perspective)
 	var/area/location = get_area(perspective)
 	var/planet = location?.space_parallax_planet
+	var/layers_changed = FALSE
 	if(background != space_background)
 		space_background = background
 		space_planet = planet
 		// Cancel old layer timers before replacement, then let the native update restore motion.
 		set_parallax_movedir(NONE, TRUE)
 		regenerate_layers()
+		layers_changed = TRUE
 	else if(planet != space_planet)
 		space_planet = planet
 		// Slot three is the native planet; replace only it, preserving every moving star/gas layer.
@@ -151,6 +159,7 @@
 				vis_contents -= old_planet
 				vis_contents |= new_planet
 			qdel(old_planet)
+	update_flight_parallax_source(animate_parallax && displaying_layers ? location?.space_flight_parallax?.resolve() : null, layers_changed)
 	. = ..()
 	update_bluespace_tunnel(location)
 

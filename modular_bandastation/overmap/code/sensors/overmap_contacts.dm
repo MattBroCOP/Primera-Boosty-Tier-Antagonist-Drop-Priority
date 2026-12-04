@@ -145,7 +145,9 @@
 	if(reach <= 0 || !radar_target_available(target))
 		return FALSE
 	var/distance_squared = (target.motion.sector_x - position_x()) ** 2 + (target.motion.sector_y - position_y()) ** 2
-	if(distance_squared > reach ** 2)
+	var/datum/overmap/navigation/space/cruise_target = target
+	var/cruising = istype(cruise_target) && cruise_target.cruise_phase == OVERMAP_CRUISE_ACTIVE
+	if(distance_squared > (reach * (cruising ? 1.5 : 1)) ** 2)
 		return FALSE
 	if(!radar_environment_visible(target, distance_squared))
 		return FALSE
@@ -157,7 +159,7 @@
 		return passive && visual_contact
 	if(visual_contact)
 		return TRUE
-	var/effective_range = reach * clamp(target.radar_signature(), 0, 1)
+	var/effective_range = reach * clamp(target.radar_signature(), 0, cruising ? 1.5 : 1)
 	return effective_range > 0 && distance_squared <= effective_range ** 2
 
 /** Measurements retain sampled motion and copied registration, never live target references. */
@@ -203,10 +205,11 @@
 	if(previous && previous["target_ref"] != target_ref)
 		ship_observations -= id
 	var/datum/overmap/navigation/space/ship = other
-	var/list/identity = visibility == OVERMAP_RADAR_VISIBLE ? other.transponder_identity() : null
-	var/unknown_object = FALSE
+	var/cruising = istype(ship) && ship.cruise_phase == OVERMAP_CRUISE_ACTIVE
+	var/list/identity = !cruising && visibility == OVERMAP_RADAR_VISIBLE ? other.transponder_identity() : null
+	var/unknown_object = cruising
 	if(istype(ship))
-		unknown_object = !identity && ship.radar_quiet_object() && !ship.radar_visual_contact((ship.motion.sector_x - position_x()) ** 2 + (ship.motion.sector_y - position_y()) ** 2)
+		unknown_object ||= !identity && ship.radar_quiet_object() && !ship.radar_visual_contact((ship.motion.sector_x - position_x()) ** 2 + (ship.motion.sector_y - position_y()) ** 2)
 	var/is_new = record_contact_observation(id, other.motion.sector_x, other.motion.sector_y, mode, identity)
 	var/list/observation = ship_observations[id]
 	observation["target_ref"] = target_ref
@@ -215,7 +218,7 @@
 		radar_emissions -= REF(other.observer)
 	observation["visual_only"] = visibility == OVERMAP_RADAR_VISUAL_ONLY
 	observation["unknown_object"] = unknown_object
-	if(istype(ship) && ship.vessel && sensor_fix \
+	if(istype(ship) && ship.vessel && sensor_fix && !cruising \
 		&& (identity || ship.radar_visual_contact((ship.motion.sector_x - position_x()) ** 2 + (ship.motion.sector_y - position_y()) ** 2) || (ship.quiet_running.phase && !unknown_object)))
 		observation["outline"] = ship.vessel.radar_hull_outline()
 		observation["heading"] = ship.motion.heading

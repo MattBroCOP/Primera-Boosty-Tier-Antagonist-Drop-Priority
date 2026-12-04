@@ -97,8 +97,8 @@
 	var/control_revision = 0
 	/// The helm's retained route and pending course search.
 	var/datum/overmap/autopilot/autopilot = new
-	/// Direction changes alone notify native parallax listeners.
-	var/parallax_direction = NONE
+	/// Translation in the physical hull grid, reduced to the cardinal direction EVA drift supports.
+	var/exterior_motion_direction = NONE
 	/// Crew-local observations and pulse schedule shared by every instrument.
 	var/datum/overmap/observer/observer
 
@@ -134,6 +134,10 @@
 	RETURN_TYPE(/datum/overmap/site)
 	return sites[selected_site_id]
 
+/// Whether route guidance owns the current flight interval.
+/datum/overmap/navigation/proc/autopilot_is_steering()
+	return autopilot.is_active()
+
 /// Bring every object on this chart to the same time before a synchronous helm or hardware action.
 /datum/overmap/navigation/proc/advance()
 	sector?.advance_to(world.time)
@@ -145,7 +149,7 @@
 	return
 
 /datum/overmap/navigation/proc/motion_published()
-	if(helm_engaged || parallax_direction)
+	if(helm_engaged || motion.speed || motion.angular_velocity || exterior_motion_direction)
 		update_parallax()
 
 /datum/overmap/navigation/proc/update_instruments(seconds_per_tick)
@@ -154,15 +158,15 @@
 /datum/overmap/navigation/proc/finish_collision(datum/overmap/terrain/obstacle, impact_speed)
 	if(QDELETED(src))
 		return
-	stop("Столкновение: [obstacle.name]")
+	clear_flight_order("Столкновение: [obstacle.name]")
 	on_collision(obstacle, impact_speed)
 
 /// The helm supplies the throttle order, bounded by the next waypoint during automatic flight.
-/datum/overmap/navigation/proc/flight_speed_order(datum/overmap/site/site, turn)
+/datum/overmap/navigation/proc/flight_speed_order(datum/overmap/site/site)
 	if(braking)
 		return 0
-	var/available = get_target_speed()
-	return autopilot.is_active() ? min(available, autopilot.waypoint_speed_limit(src, site, turn)) : available
+	var/turn = WRAP(requested_heading - motion.heading + 180, 0, 360) - 180
+	return min(get_target_speed(), autopilot.waypoint_speed_limit(src, site, turn))
 
 /** Degrees per second the heading can change; environment adapters may scale it by hull mass. */
 /datum/overmap/navigation/proc/turn_rate()
@@ -170,10 +174,15 @@
 
 /** Immediate stop; pilot controls use request_brake() for gradual braking. */
 /datum/overmap/navigation/proc/stop(reason = "Стоп-машина")
-	sector?.set_ship_velocity(src, 0, 0)
+	sector?.set_ship_velocity(src, 0, 0, 0)
+	clear_flight_order(reason)
+
+/// Release the helm at the current simulation boundary, preserving linear and angular momentum.
+/datum/overmap/navigation/proc/clear_flight_order(reason)
 	cancel_autopilot()
 	braking = FALSE
 	helm_engaged = FALSE
+	requested_heading = motion?.heading
 	if(!is_operational())
 		return
 	status = reason
@@ -207,7 +216,7 @@
 
 /** Recheck after any yielded preparation; a stop invalidates pending arrival. */
 /datum/overmap/navigation/proc/can_arrive(datum/overmap/site/site)
-	return knows_site(site) && is_operational() && helm_engaged && arrival_pending && (!braking || autopilot.is_active()) && motion.speed <= OVERMAP_NAV_STOPPED_SPEED && !preparing && prepared_site == site && flight_destination() == site && in_arrival_range(site)
+	return knows_site(site) && is_operational() && helm_engaged && arrival_pending && (!braking || autopilot.is_active()) && motion.speed <= OVERMAP_NAV_STOPPED_SPEED && motion.can_latch() && !preparing && prepared_site == site && flight_destination() == site && in_arrival_range(site)
 
 /** Environment adapters must validate and activate their physical connection before calling the parent. */
 /datum/overmap/navigation/proc/arrive(datum/overmap/site/site)
@@ -243,9 +252,9 @@
 /datum/overmap/navigation/proc/get_target_speed()
 	return 0
 
-/** Advance velocity by one step under the `available` target speed and return list(dx, dy); the environment adapter supplies the dynamics. */
+/// Return displacement, velocity, heading and spin after a step without changing the live motion.
 /datum/overmap/navigation/proc/propulsion_step(seconds, available)
-	return list(0, 0, 0, 0)
+	return overmap_motion_step(seconds, motion.velocity_x, motion.velocity_y, motion.heading, motion.angular_velocity)
 
 /** Update visual motion for the environment. */
 /datum/overmap/navigation/proc/update_parallax()

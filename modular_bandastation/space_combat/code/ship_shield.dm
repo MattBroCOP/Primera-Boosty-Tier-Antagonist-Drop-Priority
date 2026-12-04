@@ -78,7 +78,10 @@
 	return !QDELETED(ship) && anchored && !panel_open && is_operational && vessel_ref?.resolve() == ship && ship.is_in_shuttle_bounds(src) && ship.shuttle_areas[get_area(src)]
 
 /obj/machinery/overmap_ship_shield/proc/can_project(obj/docking_port/mobile/overmap_ship/ship)
-	return enabled && !ship?.get_navigation()?.quiet_running.phase && hardware_ready(ship)
+	if(!enabled || !hardware_ready(ship))
+		return FALSE
+	var/datum/overmap/navigation/space/map = ship.get_navigation()
+	return !map?.quiet_running.phase && (!map || map.cruise_system_available(OVERMAP_CRUISE_SHIELDS))
 
 /obj/machinery/overmap_ship_shield/proc/power_demand(obj/docking_port/mobile/overmap_ship/ship, seconds_per_tick)
 	if(!can_project(ship))

@@ -198,7 +198,7 @@
 	if(QDELETED(src) || !check_approach())
 		return
 	committing = TRUE
-	attacker.stop("Абордаж: захват причала")
+	attacker.clear_flight_order("Абордаж: захват причала")
 	var/datum/overmap/berth_reservation/claim = reservation
 	if(!claim?.transfer(src, attacker, attacker))
 		qdel(src)
@@ -226,15 +226,14 @@
 	/// Distinguishes a cancelled order from a new one issued before its sleeping worker wakes.
 	var/release_order = 0
 
-/datum/overmap/ship_docking/boarding/New(datum/overmap/navigation/space/a, datum/overmap/navigation/space/b)
-	var/a_mass = max(1, a.vessel.hull_mass)
-	var/b_mass = max(1, b.vessel.hull_mass)
-	var/vx = (a.motion.velocity_x * a_mass + b.motion.velocity_x * b_mass) / (a_mass + b_mass)
-	var/vy = (a.motion.velocity_y * a_mass + b.motion.velocity_y * b_mass) / (a_mass + b_mass)
-	..(a, b)
-	a.sector?.capture_pair(src, vx, vy)
+/datum/overmap/ship_docking/boarding/latch_motion()
+	var/first_mass = max(1, first.vessel.hull_mass)
+	var/second_mass = max(1, second.vessel.hull_mass)
+	var/vx = (first.motion.velocity_x * first_mass + second.motion.velocity_x * second_mass) / (first_mass + second_mass)
+	var/vy = (first.motion.velocity_y * first_mass + second.motion.velocity_y * second_mass) / (first_mass + second_mass)
+	first.sector.capture_pair(src, vx, vy)
 
-/// Both helms have stopped for docking. Restore the pair's combined momentum at that same boundary.
+/// The coupled hulls share their combined linear momentum and can no longer turn independently.
 /datum/overmap/sector/proc/capture_pair(datum/overmap/ship_docking/boarding/pair, vx, vy)
 	if(!pair.holds_pair() || pair.first.sector != src)
 		return
@@ -251,7 +250,6 @@
 	. = ..()
 	for(var/datum/overmap/navigation/space/ship as anything in hulls)
 		if(!QDELETED(ship) && !ship.ship_docking)
-			ship.helm_engaged = ship.motion.speed > OVERMAP_NAV_STOPPED_SPEED
 			ship.sector?.start_motion_interval(ship)
 			ship.update_parallax()
 
@@ -314,7 +312,7 @@
 	var/seconds = max(0, timestamp - first.motion.last_update) / (1 SECONDS)
 	start_motion_interval(first, timestamp)
 	start_motion_interval(second, timestamp)
-	if(!pair.flush || pair.closing || !seconds || !first.motion.speed)
+	if(first.preparing || second.preparing || !pair.flush || pair.closing || !seconds || !first.motion.speed)
 		return
 	var/dx = first.motion.velocity_x * seconds
 	var/dy = first.motion.velocity_y * seconds

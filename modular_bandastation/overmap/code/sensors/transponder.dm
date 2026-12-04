@@ -99,6 +99,8 @@
 	return TRUE
 
 /datum/overmap/navigation/space/transponder_identity()
+	if(cruise_phase == OVERMAP_CRUISE_ACTIVE)
+		return null
 	var/list/identity
 	for(var/obj/machinery/computer/overmap_transponder/device as anything in vessel.transponders)
 		var/list/answer = device.identification()

@@ -158,7 +158,7 @@
 		if(QDELETED(guest) || guest.carrier_host() != host)
 			continue
 		var/heading = WRAP(state.heading + guest.carrier_heading_offset, 0, 360)
-		if(!place_ship_at_boundary(guest, state.sector_x, state.sector_y, heading, state.velocity_x, state.velocity_y, state.last_update))
+		if(!place_ship_at_boundary(guest, state.sector_x, state.sector_y, heading, state.velocity_x, state.velocity_y, state.last_update, state.angular_velocity))
 			continue
 		guest.encounter_x = state.sector_x
 		guest.encounter_y = state.sector_y
@@ -208,18 +208,32 @@
 	var/datum/overmap/navigation/space/owner = site?.host
 	if(!owner)
 		return TRUE
-	if(!can_use_carrier_site(site) || owner == src || (owner in carrier_tree()) || owner.preparing || owner.relocating || owner.jump || owner.ship_docking || owner.berth_operation || owner.helm_engaged || owner.motion.speed > OVERMAP_NAV_STOPPED_SPEED)
+	if(!can_use_carrier_site(site) || owner == src || (owner in carrier_tree()) || owner.preparing || owner.relocating || owner.jump || owner.ship_docking || owner.berth_operation || owner.helm_engaged || owner.motion.speed > OVERMAP_NAV_STOPPED_SPEED || !owner.motion.can_latch())
 		return FALSE
 	return owner.is_operational()
 
-/** Start placements run after every owner has published its bays, independent of fleet load order. */
-/datum/overmap/navigation/space/proc/place_starting_dock()
-	if(!vessel.initial_docking_site_id)
+/**
+ * Place the ship after every owner has published its bays.
+ *
+ * Round start may keep a rejected hull on its original flight berth so an
+ * unavailable dock does not prevent the rest of the fleet from registering.
+ */
+/datum/overmap/navigation/space/proc/place_starting_dock(allow_undocked_start = FALSE)
+	var/start_site_id = vessel.initial_docking_site_id
+	if(!start_site_id)
 		return TRUE
-	var/datum/overmap/site/space/site = sites[vessel.initial_docking_site_id]
+	var/datum/overmap/site/space/site = sites[start_site_id]
 	if(site?.host)
 		observer.record_ship_observation(site.host.vessel.shuttle_id, site.host, "radio")
-	return select_site(vessel.initial_docking_site_id) && dock(instant = TRUE, station_authorized = TRUE)
+	if(select_site(start_site_id) && dock(instant = TRUE, station_authorized = TRUE))
+		return TRUE
+	if(!allow_undocked_start || QDELETED(src) || QDELETED(vessel) || QDELETED(flight_berth) || !site || preparing || relocating || berth_operation || docked || connection?.active)
+		return FALSE
+	if(vessel.get_docked() != flight_berth || vessel.dir != flight_berth.dir)
+		return FALSE
+	log_mapping("Overmap ship [vessel.shuttle_id] could not use its starting berth [start_site_id]: [status]. Starting in flight.")
+	status = "Стартовый причал недоступен. Корабль в свободном полёте."
+	return TRUE
 
 /** Withdraw arrivals on teardown; an already moored guest retains its berth until it casts off. */
 /datum/overmap/navigation/space/proc/release_carrier_docks()
@@ -295,7 +309,7 @@
 	QDEL_LIST(departing_requests)
 	target.wake_simulation()
 	drive.spend_charge()
-	leader.stop("Блюспейс-переход завершён: [target.name]")
+	leader.clear_flight_order("Блюспейс-переход завершён: [target.name]")
 	leader.trip_distance = leader.travelled = 0
 	for(var/datum/overmap/navigation/space/member as anything in assembly)
 		member.clear_biosignature_course()

@@ -75,9 +75,12 @@ ADMIN_VERB(overmap_jump, R_DEBUG, "Overmap - Переместить корабл
 		return
 	navigation.stop()
 	var/revision = navigation.control_revision
-	if((navigation.docked || navigation.ship_docking) && !navigation.depart(instant = TRUE))
-		to_chat(user, span_warning("Не удалось освободить стоянку: [navigation.status]"), confidential = TRUE)
-		return
+	if(navigation.docked || navigation.ship_docking)
+		if(!navigation.depart(instant = TRUE))
+			to_chat(user, span_warning("Не удалось освободить стоянку: [navigation.status]"), confidential = TRUE)
+			return
+		// Completing the departure clears its own flight order once.
+		revision++
 	if(!check_rights_for(user, R_DEBUG) || QDELETED(navigation) || navigation.control_revision != revision || !navigation.debug_reposition(site))
 		return
 	log_admin("[key_name(user)] moved [navigation.vessel.shuttle_id] to overmap site [site.id] ([site.sector_x], [site.sector_y]) without docking")

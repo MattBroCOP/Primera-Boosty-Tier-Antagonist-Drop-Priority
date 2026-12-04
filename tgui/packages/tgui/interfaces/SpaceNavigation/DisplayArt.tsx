@@ -213,7 +213,7 @@ export function StationGlyph() {
   );
 }
 
-const navigationZoomLevels = [0.5, 1, 2, 4] as const;
+export const navigationZoomLevels = [0.5, 1, 2, 4] as const;
 
 export function ZoomKnob({
   zoom,

@@ -450,7 +450,7 @@
 	return reactor ? propellant_fraction(air.temperature, reactor) : 1
 
 /** The off-engine preview permits a start; powered flight uses only gas already delivered, raised by core overdrive. */
-/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/propulsion_fraction()
+/obj/machinery/atmospherics/components/unary/ship_engine_heater/proc/propulsion_fraction(boost = TRUE)
 	var/ready = ready_fraction()
 	var/obj/machinery/power/shuttle_engine/engine = nozzle?.resolve()
 	var/obj/docking_port/mobile/overmap_ship/ship = engine?.connected_ship
@@ -459,23 +459,25 @@
 	if(!ship?.engines_running)
 		return ready * capacity
 	. = min(ready, delivered_fraction) * capacity
-	if(.)
-		. *= reactor?.thrust_multiplier() || 1
+	if(. && boost)
+		. *= reactor ? reactor.thrust_multiplier() : (ship.get_navigation()?.local_boost ? 1 + SHIP_AFTERBURNER_THRUST : 1)
 
 /obj/machinery/atmospherics/components/unary/ship_engine_heater/process_atmos(seconds_per_tick)
+	var/obj/machinery/power/shuttle_engine/engine = nozzle?.resolve()
+	var/obj/docking_port/mobile/overmap_ship/ship = engine?.connected_ship
+	var/datum/overmap/navigation/space/map
+	if(istype(ship) && ship.engines_running)
+		map = ship.get_navigation()
+		map?.advance()
 	delivered_fraction = 0
-	if(seconds_per_tick <= 0 || !ready_fraction())
+	if(!istype(ship) || !ship.engines_running || seconds_per_tick <= 0 || !ready_fraction())
 		return
-	var/obj/machinery/power/shuttle_engine/engine = nozzle.resolve()
-	var/obj/docking_port/mobile/overmap_ship/ship = engine.connected_ship
-	if(!ship.engines_running)
-		return
-	var/datum/overmap/navigation/space/map = ship.get_navigation()
 	var/load = map?.commanded_thrust() || 0
 	var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = core?.resolve()
 	var/gas_type = reactor?.propellant_gas || /datum/gas/plasma
 	var/flow = reactor ? reactor.converter_flow_per_thrust * engine.engine_power : 1.56
-	if(reactor?.overdrive_active())
+	var/boosting = load > 0 && map?.boost_thrust_available()
+	if(boosting || map?.cruise_phase == OVERMAP_CRUISE_ACTIVE)
 		flow *= OVERMAP_CORE_OVERDRIVE_OUTPUT
 	var/requested = flow * max(0.15, load) * seconds_per_tick
 	var/datum/gas_mixture/air = airs[1]
@@ -484,7 +486,8 @@
 		return
 	if(!reactor)
 		var/capacity = exhausted.heat_capacity()
-		var/heating = min((500 - exhausted.temperature) * capacity, 50 KILO WATTS * seconds_per_tick)
+		var/heating_budget = (boosting ? 75 KILO WATTS : 50 KILO WATTS) * seconds_per_tick
+		var/heating = min((500 - exhausted.temperature) * capacity, heating_budget)
 		if(heating > 0)
 			exhausted.temperature += use_energy(heating) / capacity
 	delivered_fraction = min(1, exhausted.moles[gas_type] / requested) * propellant_fraction(exhausted.temperature, reactor)
@@ -620,21 +623,21 @@
 	return TRUE
 
 /** Apply the single ship-wide regulator to the combined output of the working nozzles. */
-/obj/docking_port/mobile/overmap_ship/proc/delivered_engine_power(regulated = TRUE)
+/obj/docking_port/mobile/overmap_ship/proc/delivered_engine_power(regulated = TRUE, boost = TRUE)
 	var/limit = regulated ? combat_engine_limit(available = !engines_running) : 1
 	if(!limit)
 		return 0
 	var/power = 0
 	for(var/obj/machinery/power/shuttle_engine/engine as anything in engine_list)
-		power += engine.engine_power * engine_output(engine, regulated = FALSE)
+		power += engine.engine_power * engine_output(engine, regulated = FALSE, boost = boost)
 	return power * limit
 
 /** Share of one intact engine's nominal power; gas-fed nozzles depend on their delivered feed. */
-/obj/docking_port/mobile/overmap_ship/proc/engine_output(obj/machinery/power/shuttle_engine/engine, regulated = TRUE)
+/obj/docking_port/mobile/overmap_ship/proc/engine_output(obj/machinery/power/shuttle_engine/engine, regulated = TRUE, boost = TRUE)
 	if(QDELETED(engine) || !engine.crew_enabled || !engine.anchored || engine.engine_state != initial(engine.engine_state) || (engine.machine_stat & BROKEN) || engine.get_integrity() <= 0)
 		return 0
 	var/limit = regulated ? combat_engine_limit(available = !engines_running) : 1
 	if(!engine.requires_combustion)
 		return limit
 	var/obj/machinery/atmospherics/components/unary/ship_engine_heater/feed = engine.combustion_feed?.resolve()
-	return (feed?.propulsion_fraction() || 0) * limit
+	return (feed?.propulsion_fraction(boost) || 0) * limit

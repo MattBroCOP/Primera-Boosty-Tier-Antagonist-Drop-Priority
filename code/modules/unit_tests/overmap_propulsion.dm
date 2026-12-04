@@ -169,6 +169,30 @@
 /// Small standard nozzle accepts either feed while retaining its own thrust ceiling.
 /datum/unit_test/overmap_standard_dock/nozzles/small
 
+/// The funded boost must change the velocity of the hull, beyond the converter's output meter.
+/datum/unit_test/overmap_standard_dock/nozzles/boost_impulse/Run()
+	replace_feed()
+	reactor.active = TRUE
+	reactor.airs[1].adjust_gas(/datum/gas/tritium, 1000)
+	for(var/interval in 1 to 15)
+		reactor.process(2)
+	feed.parents[1].reconcile_air()
+	feed.process_atmos(1)
+	TEST_ASSERT(navigation.get_drive_acceleration() > 0, "The comparison needs a working standard drive")
+	var/datum/overmap/sector/chart = navigation.sector
+	var/start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 0, 0, 0, start)
+	chart.advance_to(start + 0.2 SECONDS)
+	var/standard_speed = navigation.motion.speed
+	TEST_ASSERT(navigation.toggle_boost(), "The pilot must be able to engage the warmed drive")
+	start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 0, 0, 0, start)
+	chart.advance_to(start + 0.2 SECONDS)
+	TEST_ASSERT(navigation.motion.speed > standard_speed, "The same funded forward command must accelerate faster in boost")
+	var/boost_speed = navigation.motion.speed
+	TEST_ASSERT(navigation.toggle_boost(), "The pilot must be able to release boost")
+	TEST_ASSERT_EQUAL(navigation.motion.speed, boost_speed, "Switching out of boost must not change accumulated velocity")
+
 /// Protection and shutdown must leave time to recover from a deliberate nuclear-core safety bypass.
 /datum/unit_test/overmap_standard_dock/nozzles/fusion_safety/Run()
 	replace_feed()

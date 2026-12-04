@@ -265,7 +265,7 @@
 	var/flight_y = navigation.motion.sector_y
 	sleep(2 SECONDS)
 	var/opening_distance = navigation.motion.sector_x != flight_x || navigation.motion.sector_y != flight_y
-	var/moving_parallax = hull_area.parallax_movedir == ship.preferred_direction
+	var/moving_parallax = hull_area.space_flight_parallax?.resolve() == navigation.flight_parallax && navigation.flight_parallax
 	deadline = started + 30 SECONDS
 	UNTIL(QDELETED(link) || world.time >= deadline)
 	TEST_ASSERT(QDELETED(link) && navigation.helm_engaged, "The complete release must return the departing hull to pilot control")
@@ -345,6 +345,13 @@
 	parent_type = /datum/unit_test/overmap_docking/ship_pair
 
 /datum/unit_test/overmap_docking/physical_boarding/Run()
+	TEST_ASSERT(ship_sector.set_ship_velocity(navigation, 0.5, 0.05, 2) && ship_sector.set_ship_velocity(host_navigation, 0.5, -0.05, -0.25), "Give both real hulls linear impulses and independent spin")
+	TEST_ASSERT(!navigation.can_join_ship(host_navigation), "Matched linear speeds cannot admit a fast-spinning hull")
+	ship_sector.set_ship_velocity(navigation, 0.5, 0.05, 0.25)
+	TEST_ASSERT(navigation.can_join_ship(host_navigation), "Slow relative motion and bounded spin permit approach")
+	var/guest_mass = max(1, ship.hull_mass)
+	var/host_mass = max(1, host_ship.hull_mass)
+	var/shared_y = 0.05 * (guest_mass - host_mass) / (guest_mass + host_mass)
 	navigation.observer.record_ship_observation(host_ship.shuttle_id, host_navigation, "active")
 	var/list/contact = navigation.observer.ship_sensor_observation(host_ship.shuttle_id)
 	TEST_ASSERT(navigation.request_boarding(contact["id"]), "Start capture through a real sensor contact")
@@ -353,6 +360,9 @@
 	TEST_ASSERT_EQUAL(ship.z, host_ship.z, "The whole guest hull must reach the host level")
 	var/datum/overmap/ship_docking/boarding/link = navigation.ship_docking
 	TEST_ASSERT(istype(link) && link.flush && length(link.collar?.floors) == 1, "One physical collar must bridge the hatches")
+	TEST_ASSERT(navigation.motion.velocity_x == 0.5 && host_navigation.motion.velocity_x == 0.5 && abs(navigation.motion.velocity_y - shared_y) < 0.001 && abs(host_navigation.motion.velocity_y - shared_y) < 0.001, "Capture must conserve the pair's combined linear momentum")
+	TEST_ASSERT(!navigation.motion.angular_velocity && !host_navigation.motion.angular_velocity, "The physical collar must lock both spins")
+	var/coupled_x = navigation.motion.sector_x
 	var/turf/passage = link.collar.floors[1]
 	var/obj/machinery/computer/overmap_navigation/initiator = allocate(/obj/machinery/computer/overmap_navigation, get_turf(ship))
 	var/obj/machinery/computer/overmap_navigation/peer = allocate(/obj/machinery/computer/overmap_navigation, get_turf(host_ship))
@@ -377,3 +387,4 @@
 	TEST_ASSERT_EQUAL(ship.get_docked(), navigation.flight_berth, "The guest returns to its own native berth")
 	TEST_ASSERT(isspaceturf(passage) && !host_navigation.ship_docking, "The host regains open space at the hatch")
 	TEST_ASSERT_EQUAL(get_turf(left_item), passage, "The item must remain in space where the gangway was")
+	TEST_ASSERT(navigation.motion.sector_x > coupled_x && navigation.motion.velocity_x == 0.5 && host_navigation.motion.velocity_x == 0.5, "The pair must drift while coupled and retain its linear velocity on release")

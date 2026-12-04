@@ -300,7 +300,7 @@ SUBSYSTEM_DEF(overmap)
 			if(vessel.initial_docking_site_id && !sector.sites[vessel.initial_docking_site_id])
 				continue
 			var/was_registered = vessel.overmap_ship?.is_registered()
-			var/datum/overmap/ship/ship = register_ship(vessel, sector, undo_placement = CALLBACK(src, PROC_REF(return_ship_to_flight_berth), templates))
+			var/datum/overmap/ship/ship = register_ship(vessel, sector, undo_placement = CALLBACK(src, PROC_REF(return_ship_to_flight_berth), templates), allow_undocked_start = TRUE)
 			if(!ship)
 				log_mapping("Failed to register sector ship [vessel.shuttle_id] at [vessel.initial_docking_site_id]")
 				return SS_INIT_FAILURE

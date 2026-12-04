@@ -150,7 +150,7 @@
 /** A yielded plan cannot revive a manually stopped or retargeted vessel. */
 /datum/overmap/autopilot/proc/engage(datum/overmap/navigation/navigation)
 	var/datum/overmap/site/site = navigation.flight_destination()
-	if(!site || !navigation.knows_site(site) || site.failed || planning || navigation.arrival_pending || navigation.throttle <= 0 || !navigation.propulsion_available())
+	if(!site || !navigation.knows_site(site) || site.failed || planning || navigation.arrival_pending || !navigation.can_follow_route())
 		return FALSE
 	planning = TRUE
 	var/revision = navigation.control_revision
@@ -160,7 +160,7 @@
 	if(QDELETED(navigation))
 		return FALSE
 	navigation.advance()
-	if(QDELETED(navigation) || !navigation.is_operational() || revision != navigation.control_revision || site != navigation.flight_destination() || !navigation.knows_site(site))
+	if(QDELETED(navigation) || !navigation.is_operational() || revision != navigation.control_revision || site != navigation.flight_destination() || !navigation.knows_site(site) || !navigation.can_follow_route())
 		return FALSE
 	// A moving contact may have been measured again while the search yielded.
 	if(length(path))
@@ -169,11 +169,16 @@
 			return FALSE
 		path[length(path)] = position
 	if(!length(path) || !navigation.path_clear(navigation.motion.sector_x, navigation.motion.sector_y, path[1][1], path[1][2]))
-		navigation.stop("Автопилот: безопасный маршрут не найден")
+		navigation.clear_flight_order("Автопилот: безопасный маршрут не найден")
 		return FALSE
 	waypoints = path
+	var/was_braking = navigation.braking
 	navigation.braking = navigation.motion.speed > OVERMAP_NAV_STOPPED_SPEED
-	return navigation.sail()
+	if(navigation.sail())
+		return TRUE
+	cancel()
+	navigation.braking = was_braking
+	return FALSE
 
 /// Limit thrust by the stopping distance before the next turn or the final approach.
 /datum/overmap/autopilot/proc/waypoint_speed_limit(datum/overmap/navigation/navigation, datum/overmap/site/site, turn)
@@ -187,13 +192,12 @@
 	var/remaining = max(0, distance - margin)
 	if(abs(turn) > 5 || !remaining)
 		return 0
-	return min(0.7 * sqrt(2 * navigation.get_braking_acceleration() * remaining), remaining)
+	return min(0.7 * sqrt(2 * navigation.get_route_braking_acceleration() * remaining), remaining)
 
 /** Follow saved waypoints with ordinary helm and propulsion; a newly blocked leg stops the vessel. */
 /datum/overmap/autopilot/proc/steer(datum/overmap/navigation/navigation)
-	if(!is_active() || (navigation.braking && navigation.motion.speed > OVERMAP_NAV_STOPPED_SPEED))
+	if(!is_active())
 		return
-	navigation.braking = FALSE
 	var/list/node = waypoints[1]
 	if((node[1] - navigation.motion.sector_x) ** 2 + (node[2] - navigation.motion.sector_y) ** 2 <= 20 ** 2 && length(waypoints) > 1 && navigation.motion.speed <= OVERMAP_NAV_STOPPED_SPEED)
 		waypoints.Cut(1, 2)
@@ -203,5 +207,5 @@
 		navigation.status = "Автопилот: путь перекрыт, торможение"
 		return
 	navigation.requested_heading = delta_to_angle(node[1] - navigation.motion.sector_x, node[2] - navigation.motion.sector_y)
-	if(abs(WRAP(navigation.requested_heading - navigation.motion.heading + 180, 0, 360) - 180) > 5 && navigation.motion.speed > OVERMAP_NAV_STOPPED_SPEED)
-		navigation.braking = TRUE
+	var/turn = WRAP(navigation.requested_heading - navigation.motion.heading + 180, 0, 360) - 180
+	navigation.braking = navigation.motion.speed > OVERMAP_NAV_STOPPED_SPEED && (navigation.braking || abs(turn) > 5)

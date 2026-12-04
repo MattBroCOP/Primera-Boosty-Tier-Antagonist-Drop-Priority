@@ -30,30 +30,86 @@ it('shows and clears the navigation radar lock on an open helm chart', () => {
   expect(marker.textContent).not.toContain('ЗАХВАТ');
 });
 
-it('distinguishes throttle buttons from the lever and sounds local tabs', () => {
+it('shows signed velocity along both hull axes at high speed', () => {
+  store.set(gameDataAtom, {
+    ...fixture.data,
+    au_scale: 0.001,
+    course: 90,
+    vx: 300,
+    vy: 150,
+    speed: Math.hypot(300, 150),
+  });
+  render(<SpaceNavigation />);
+
+  const forward = screen.getByRole('meter', { name: 'Продольная скорость' });
+  const side = screen.getByRole('meter', { name: 'Поперечная скорость' });
+  expect(Number(forward.getAttribute('aria-valuenow'))).toBeGreaterThan(100);
+  expect(Number(side.getAttribute('aria-valuenow'))).toBeLessThan(-50);
+  expect(forward.getAttribute('aria-valuetext')).toContain('Вперёд');
+  expect(side.getAttribute('aria-valuetext')).toContain('Влево');
+});
+
+it('requests spin damping even with no linear speed or main drive', () => {
+  const sendAct = spyOn(actions, 'sendAct').mockImplementation(() => {});
+  try {
+    const data = {
+      ...fixture.data,
+      speed: 0,
+      angular_velocity: -8,
+      engines_running: false,
+    };
+    store.set(gameDataAtom, data);
+    const view = render(<SpaceNavigation />);
+    const stabilize = screen.getByRole('button', { name: 'Гашение вращения' });
+    fireEvent.click(stabilize);
+    expect(sendAct).toHaveBeenLastCalledWith('stabilize');
+    store.set(gameDataAtom, { ...data, stabilizing: true });
+    view.rerender(<SpaceNavigation />);
+    expect(stabilize.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    sendAct.mockRestore();
+  }
+});
+
+it('releases held orders on pointer up or loss of focus', () => {
   const sendAct = spyOn(actions, 'sendAct').mockImplementation(() => {});
   try {
     store.set(gameDataAtom, { ...fixture.data, throttle: 0 });
     render(<SpaceNavigation />);
 
-    fireEvent.click(screen.getByLabelText('Увеличить тягу'));
-    expect(sendAct).toHaveBeenLastCalledWith('throttle', {
-      value: 5,
+    fireEvent.pointerDown(screen.getByLabelText('Тяга вперёд'), {
+      button: 0,
+      pointerId: 1,
+    });
+    expect(sendAct).toHaveBeenLastCalledWith('manual_helm', {
+      forward: 1,
+      side: 0,
+      yaw: 0,
       button: true,
     });
 
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Тяга, проценты' }), {
-      key: 'Home',
-    });
-    expect(sendAct).toHaveBeenLastCalledWith('throttle', {
-      value: 0,
+    fireEvent.keyDown(document.body, { code: 'KeyA', key: 'ф' });
+    expect(sendAct).toHaveBeenLastCalledWith('manual_helm', {
+      forward: 1,
+      side: -1,
+      yaw: 0,
       button: false,
     });
 
-    fireEvent.click(screen.getByLabelText('Уменьшить тягу'));
-    expect(sendAct).toHaveBeenLastCalledWith('throttle', {
-      value: -5,
-      button: true,
+    fireEvent.pointerUp(document.body, { button: 0, pointerId: 1 });
+    expect(sendAct).toHaveBeenLastCalledWith('manual_helm', {
+      forward: 0,
+      side: -1,
+      yaw: 0,
+      button: false,
+    });
+
+    fireEvent.blur(window);
+    expect(sendAct).toHaveBeenLastCalledWith('manual_helm', {
+      forward: 0,
+      side: 0,
+      yaw: 0,
+      button: false,
     });
 
     fireEvent.click(screen.getByRole('tab', { name: 'КОНТАКТЫ' }));

@@ -153,6 +153,19 @@
 	space = null
 	return ..()
 
+/// The radar chart rotates its outline from nose-up even when the mapped nose points east.
+/datum/unit_test/overmap_docking/east_facing_radar_outline/Run()
+	ship.setDir(NORTH)
+	ship.preferred_direction = EAST
+	var/turf/nose_corner = locate(ship.x + 1, ship.y + 2, ship.z)
+	nose_corner.change_area(hull_area, exterior)
+	var/list/outline = ship.radar_hull_outline()
+	TEST_ASSERT_EQUAL(length(outline), 2, "The east-facing hull must have one radar row per mapped column")
+	var/list/bow = outline[1]
+	var/list/stern = outline[2]
+	TEST_ASSERT_EQUAL(bow[2] - bow[1] + 1, 2, "The narrower eastern bow must appear at the top")
+	TEST_ASSERT_EQUAL(stern[2] - stern[1] + 1, 3, "The wider western stern must appear at the bottom")
+
 /// The shuttle's movement force must reach a zombie passenger without interrupting mooring.
 /datum/unit_test/overmap_docking/zombie_passenger/Run()
 	var/mob/living/carbon/human/consistent/passenger = allocate(__IMPLIED_TYPE__, get_turf(ship))
@@ -1210,7 +1223,7 @@
 	UNTIL(finished || world.time >= deadline)
 	TEST_ASSERT(finished, "Engine failure must end the landing without waiting for the full descent")
 	TEST_ASSERT_EQUAL(thrust, 1, "The automatic descent must demand full thrust despite an idle manual lever")
-	TEST_ASSERT_EQUAL(data["throttle"], 100, "The pilot must see the automatic descent thrust")
+	TEST_ASSERT_EQUAL(data["forward_thrust"], 100, "The longitudinal gauge must show the automatic descent thrust")
 	TEST_ASSERT(!landed, "A landing without thrust must not commit")
 	TEST_ASSERT_EQUAL(ship.get_docked(), navigation.flight_berth, "An interrupted descent must leave the hull in flight space")
 	TEST_ASSERT_NULL(site.berth_reservation, "An interrupted descent must release its surface reservation")
@@ -1237,13 +1250,14 @@
 	TEST_ASSERT(navigation.dock(instant = TRUE, station_authorized = TRUE), "Place the hull at its real starting berth with station clearance")
 	INVOKE_ASYNC(src, PROC_REF(depart))
 	TEST_ASSERT_EQUAL(hull_area.parallax_movedir, NONE, "Spooling up at the old berth must keep the parallax still")
+	TEST_ASSERT_NULL(hull_area.space_flight_parallax, "The old berth must not subscribe to the in-flight stars")
 	var/deadline = world.time + 12 SECONDS
 	UNTIL(isnull(navigation.docked) || finished || world.time >= deadline)
 	var/left_early = isnull(navigation.docked) && ship.get_docked() == navigation.flight_berth
 	var/in_flight = left_early && !isnull(navigation.berth_operation?.started) && !finished
 	var/thrust = navigation.commanded_thrust()
 	var/locked = navigation.preparing && !navigation.sail()
-	var/moving_parallax = hull_area.parallax_movedir == ship.preferred_direction
+	var/moving_parallax = hull_area.space_flight_parallax?.resolve() == navigation.flight_parallax && navigation.flight_parallax
 	var/departure_x = navigation.motion.sector_x
 	var/departure_y = navigation.motion.sector_y
 	var/duration = navigation.berth_operation?.duration
@@ -1508,12 +1522,13 @@
 	ship.preferred_direction = EAST
 	navigation.sector.set_ship_velocity(navigation, 1, 0)
 	navigation.update_parallax()
-	TEST_ASSERT_EQUAL(hull_area.parallax_movedir, ship.preferred_direction, "Ordinary movement must scroll the stars")
+	TEST_ASSERT_NOTNULL(hull_area.space_flight_parallax?.resolve(), "Ordinary flight must publish the free-flight stars")
 	var/datum/overmap/sector/space/target = allocate(__IMPLIED_TYPE__)
 	target.id = "unit_test_jump"
 	navigation.jump = allocate(/datum/overmap/operation/jump, navigation, target)
 	TEST_ASSERT(navigation.jump.set_phase(HYPERSPACE_WARMUP), "The drive must start warming up")
 	TEST_ASSERT_EQUAL(hull_area.parallax_movedir, NONE, "The tunnel must not inherit the star scroll")
+	TEST_ASSERT_NULL(hull_area.space_flight_parallax, "The jump must detach the free-flight pose")
 	TEST_ASSERT_EQUAL(exterior.space_bluespace_stage, HYPERSPACE_WARMUP, "An outside viewer must share the jump phase")
 	TEST_ASSERT_EQUAL(hull_area.space_bluespace_heading, EAST, "Streaks must follow the direction of travel")
 	hull_area.space_bluespace_at -= hull_area.space_bluespace_duration / 2
@@ -1534,6 +1549,65 @@
 	TEST_ASSERT(mid_fade > 0 && mid_fade < 255, "The tunnel must fade over the restored star field")
 	hull_area.space_bluespace_at -= hull_area.space_bluespace_duration
 	TEST_ASSERT_EQUAL(hull_area.space_bluespace_opacity(), 0, "The tunnel must disappear after the fade")
+
+/// Spin changes the view through north while external drift depends on translation alone.
+/datum/unit_test/overmap_docking/free_flight_parallax/Run()
+	var/datum/overmap/sector/chart = navigation.sector
+	var/start = chart.simulated_until
+	chart.place_ship_at_boundary(navigation, 0, 0, 359.5, 0, 0, start, 4)
+	navigation.update_parallax()
+	var/datum/overmap/flight_parallax/pose = hull_area.space_flight_parallax?.resolve()
+	TEST_ASSERT_NOTNULL(pose, "A stationary spinning hull must have a free-flight source")
+	TEST_ASSERT_EQUAL(exterior.space_flight_parallax?.resolve(), pose, "Outside and inboard eyes must share the same sample")
+	chart.advance_to(start + 0.1 SECONDS)
+	chart.advance_to(start + 0.2 SECONDS)
+	TEST_ASSERT_EQUAL(pose.at, start, "Synchronous advances between processing ticks must not send any animation")
+	navigation.update_instruments(0.2)
+	TEST_ASSERT_EQUAL(pose.at, start + 0.2 SECONDS, "The processing tick must send the latest pose")
+	TEST_ASSERT(abs(pose.turn + 0.8) < 0.01 && !pose.x && !pose.y, "Crossing north by a fractional angle must not introduce a full turn or translation")
+	TEST_ASSERT_EQUAL(navigation.exterior_motion_direction, NONE, "Pure spin must not pull EVA objects")
+	chart.place_ship_at_boundary(navigation, 0, 0, 90, 2, 0, chart.simulated_until)
+	navigation.update_parallax()
+	TEST_ASSERT_EQUAL(navigation.exterior_motion_direction, NORTH, "An eastbound hull pointing east must move forward in its physical grid")
+	chart.advance_to(start + 1.2 SECONDS)
+	navigation.update_instruments(1)
+	TEST_ASSERT_EQUAL(pose.previous_at, start + 0.2 SECONDS, "Catching up after a stalled tick must still send only one new pose")
+	TEST_ASSERT(pose.x > 0 && !pose.y, "The star pose must preserve eastward translation in sector coordinates")
+
+/// A fresh held order applies a partial impulse and projects less travel than sustained full thrust.
+/datum/unit_test/overmap_docking/held_main_thrust/Run()
+	navigation.initialize_ship_audio()
+	ship.measure_hull()
+	TEST_ASSERT(navigation.set_engines_running(TRUE) && navigation.command_throttle(100), "The fixture needs an operational drive")
+	var/turf/helm_turf = get_turf(ship)
+	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human, helm_turf)
+	var/obj/machinery/computer/overmap_navigation/console = allocate(/obj/machinery/computer/overmap_navigation, helm_turf)
+	var/datum/tgui/ui = allocate(/datum/tgui, pilot, console, "SpaceNavigation")
+	// CI has no connected client. Begin at the physics boundary with an accepted order.
+	var/start = navigation.motion.last_update
+	navigation.manual_ui = WEAKREF(ui)
+	navigation.manual_forward_at = start
+	var/datum/overmap/sector/chart = navigation.sector
+	TEST_ASSERT(chart.start_motion_interval(navigation, start + 0.2 SECONDS), "Align the pose with the first powered interval")
+	var/list/partial = navigation.propulsion_step(0.2, 0)
+	var/first_thrust = navigation.forward_thrust
+	TEST_ASSERT(navigation.engine_sound.manual_burn, "The first applied manual main impulse must activate the sound")
+	TEST_ASSERT_EQUAL(length(navigation.predict_trajectory()), 0, "A held command at rest must not jump to a future full-thrust position")
+	chart.place_ship_at_boundary(navigation, navigation.motion.sector_x, navigation.motion.sector_y, navigation.motion.heading, partial[3], partial[4], start + 0.2 SECONDS)
+	TEST_ASSERT(chart.start_motion_interval(navigation, start + 1.2 SECONDS), "Align the pose with an interval of sustained thrust")
+	var/list/full = navigation.propulsion_step(0.2, 0)
+	TEST_ASSERT(first_thrust > 0 && first_thrust < navigation.forward_thrust, "A short hold must apply less thrust than a sustained hold")
+	TEST_ASSERT(abs(partial[3]) + abs(partial[4]) < abs(full[3]) + abs(full[4]), "The ramp must change the physical impulse")
+	chart.place_ship_at_boundary(navigation, navigation.motion.sector_x, navigation.motion.sector_y, navigation.motion.heading, full[3], full[4], start + 1.2 SECONDS)
+	var/list/held_forecast = navigation.predict_trajectory()
+	navigation.release_manual_helm()
+	var/list/drift_forecast = navigation.predict_trajectory()
+	TEST_ASSERT(length(held_forecast) == 3 && length(drift_forecast) == 3, "A moving hull must show all horizons")
+	for(var/index in 1 to 3)
+		var/list/held_point = held_forecast[index]
+		var/list/drift_point = drift_forecast[index]
+		TEST_ASSERT(abs(held_point["x"] - drift_point["x"]) < 0.01 && abs(held_point["y"] - drift_point["y"]) < 0.01, "Releasing a manual command must not jump the markers")
+	TEST_ASSERT(!navigation.engine_sound.manual_burn, "Releasing the order must end the manual burn sound state")
 
 /// Exercise one landing and launch at a cardinally rotated berth through native movement.
 /datum/unit_test/overmap_docking/planet_flight_picture

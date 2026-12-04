@@ -70,6 +70,7 @@
 		/datum/design/board/stationtrauma_engine/burst_right,
 		/datum/design/board/stationtrauma_engine/huge,
 		/datum/design/board/stationtrauma_large_engine,
+		/datum/design/board/stationtrauma_maneuvering_thruster,
 		/datum/design/board/stationtrauma_converter,
 		/datum/design/board/stationtrauma_ship_generator,
 		/datum/design/board/overmap_fusion_core,
@@ -77,6 +78,7 @@
 		/datum/design/board/stationtrauma_plasma_turbine,
 		/datum/design/board/stationtrauma_compact_core,
 		/datum/design/board/overmap_combat_power,
+		/datum/design/board/overmap_cruise_controller,
 		/datum/design/board/overmap_ship_shield,
 	)
 
@@ -93,8 +95,9 @@
 		return FALSE
 	var/datum/overmap/sector/space/sector = map.sector
 	return map.helm_engaged || map.autopilot.is_active() || map.autopilot.planning || map.preparing || map.relocating \
+		|| map.cruise_phase || length(map.cruise_impacts) \
 		|| map.berth_operation || map.arrival_pending || map.current_jump() || map.ship_docking \
-		|| map.motion.speed > OVERMAP_NAV_STOPPED_SPEED || map.observer.active_radar_enabled || map.observer.next_scan > world.time \
+		|| map.motion.speed || map.motion.angular_velocity || map.observer.active_radar_enabled || map.observer.next_scan > world.time \
 		|| !!map.boarding_attempt || !!map.docked?.landing || !!map.quiet_running.phase \
 		|| length(sector?.kinetic_shots) || length(sector?.kinetic_impacts) || length(sector?.active_drop_pods)
 
@@ -120,13 +123,14 @@
 /** The ship's sensor chart, shared by the helm and fire-control stations. */
 /datum/overmap/navigation/space/proc/navigation_chart_data(include_navigation = TRUE, include_weapon_effects = TRUE)
 	var/list/snapshot = console_chart_snapshot(include_navigation, include_weapon_effects)
+	var/live_radar = cruise_system_available(OVERMAP_CRUISE_RADAR)
 	var/list/data = list(
 		"x" = motion.sector_x, "y" = motion.sector_y,
 		"vx" = motion.velocity_x, "vy" = motion.velocity_y, "trajectory" = include_navigation ? predict_trajectory() : list(),
 		"course" = motion.heading,
 		"preparing" = preparing, "relocating" = relocating,
 		"routes" = include_navigation ? known_sites(helm = TRUE) : list(), "path" = include_navigation ? autopilot.chart_path() : null,
-		"zones" = include_navigation ? encounter_data() : list(), "terrain" = include_navigation ? terrain_data() : list(),
+		"zones" = include_navigation ? encounter_data() : list(), "terrain" = include_navigation && live_radar ? terrain_data() : list(),
 		"ship_contacts" = snapshot["ship_contacts"],
 		"kinetic_shots" = include_weapon_effects ? snapshot["kinetic_shots"] : null,
 		"drop_pods" = include_navigation ? snapshot["drop_pods"] : null,
@@ -139,6 +143,7 @@
 		"emissions" = include_navigation ? snapshot["emissions"] : null,
 	)
 	if(include_navigation)
+		data["angular_velocity"] = motion.angular_velocity
 		data["target_lock"] = radar_lock_data()
 		data["target_lost"] = radar_target_lost
 		data["target_last_known"] = radar_target_lost ? radar_target_data(radar_target_sample) : null
@@ -170,7 +175,6 @@
 		target = null
 	var/datum/overmap/site/space/dock_target = map.selected_docking_site()
 	var/distance = target ? map.distance_to(target) : 0
-	var/target_speed = target ? map.get_target_speed() : 0
 	var/datum/overmap/ship_docking/boarding/capture = map.ship_docking
 	if(!istype(capture))
 		capture = null
@@ -182,20 +186,25 @@
 	data += list(
 		"status" = jump?.leader?.status || map.status,
 		"control_revision" = map.control_revision, "selected_biosignature" = map.selected_biosignature,
-		"rescue_bearing" = map.rescue_bearing_data(),
+		"rescue_bearing" = map.cruise_system_available(OVERMAP_CRUISE_RADAR) ? map.rescue_bearing_data() : null,
 		"can_approach_biosignature" = map.can_approach_biosignature(),
 		"jumping" = !!jump, "can_cancel_jump" = !!map.jump,
 		"ordered_course" = map.requested_heading,
-		"speed" = map.motion.speed, "throttle" = !isnull(manoeuvre?.started) ? round(100 * map.commanded_thrust()) * vessel.engines_running : map.throttle,
+		"speed" = map.motion.speed, "throttle" = map.throttle,
+		"forward_thrust" = isnull(manoeuvre?.started) ? map.forward_thrust : round(100 * map.commanded_thrust() * engine_fraction) * vessel.engines_running,
+		"lateral_thrust" = map.lateral_thrust,
 		"maneuver_direction" = map.maneuver_direction,
+		"yaw" = map.yaw_order,
+		"flight_assist" = map.flight_assist || map.cruise_phase == OVERMAP_CRUISE_ACTIVE || map.cruise_phase == OVERMAP_CRUISE_BRAKING,
+		"cruise" = map.cruise_data(),
 		"braking" = map.braking, "braking_distance" = map.get_braking_distance(),
-		"emergency_braking" = map.emergency_braking && vessel.has_power(),
+		"stabilizing" = map.stabilizing,
 		"ship_power" = vessel.has_power(),
 		"engines" = round(engine_fraction * 100),
 		"engines_running" = vessel.engines_running,
 		"core_overdrive" = !!reactor?.overdrive_active(),
-		"afterburner" = !!reactor?.overdrive,
-		"can_afterburner" = !!reactor && reactor.active && !reactor.tripped && !map.quiet_running.phase,
+		"afterburner" = reactor ? !!reactor.overdrive : map.local_boost,
+		"can_afterburner" = !map.quiet_running.phase && !map.cruise_phase && (reactor ? reactor.active && !reactor.tripped : vessel.engines_running || map.local_boost),
 		"throttle_limit" = map.quiet_running.quiet_throttle_limit(),
 		"quiet_phase" = map.quiet_running.phase,
 		"own_stealth" = map.stealth_equipment()?.radar_status(),
@@ -226,7 +235,7 @@
 		"boarding_release_eta" = capture?.release_helm ? max(0, capture.release_at - world.time) / (1 SECONDS) : null,
 		"can_cancel_release" = capture && !capture.closing && capture.release_helm == map,
 		"landing" = target?.landing, "distance" = distance,
-		"eta" = target_speed > 0 ? max(0, distance - map.radius - target.radius) / target_speed : null,
+		"eta" = map.coasting_eta(target),
 		"scan_ready" = map.observer.can_toggle_active_radar() && !panel_open && !(machine_stat & (NOPOWER|BROKEN)),
 		"can_dock" = !map.preparing && !map.docked && !map.helm_engaged && map.motion.speed <= OVERMAP_NAV_STOPPED_SPEED \
 			&& (!map.station_clearance_required(dock_target) || map.has_station_clearance(dock_target)) && map.can_dock(dock_target, map.control_revision),
@@ -236,6 +245,7 @@
 	var/list/hull = vessel.compartment_report()
 	data["compartments"] = hull["rooms"]
 	data["hull"] = hull["rows"]
+	data["thrusters"] = vessel.thruster_display()
 	var/datum/overmap/site/space/approach_site = manoeuvre?.site
 	var/datum/overmap/ship_docking/pair = map.ship_docking
 	var/datum/overmap/navigation/space/peer = pair ? (pair.first == map ? pair.second : pair.first) : null
@@ -305,7 +315,11 @@
 	if(map.current_jump() && !(map.jump && action == "stop"))
 		return FALSE
 	map.advance()
+	if(map.cruise_phase && (action in list("approach_biosignature", "board_ship", "board_site", "ship_dock", "accept_ship_dock", "request_station_dock", "depart", "autopilot", "dock", "landing_pad")))
+		return FALSE
 	switch(action)
+		if("cruise")
+			return map.toggle_cruise()
 		if("approach_biosignature")
 			if(!isnum(revision) || revision != map.control_revision)
 				return FALSE
@@ -340,19 +354,15 @@
 				return FALSE
 			return map.set_engines_running(value == 1)
 		if("afterburner")
-			var/obj/machinery/atmospherics/components/binary/overmap_fusion_core/reactor = vessel.fusion_core?.resolve()
-			return reactor?.toggle_overdrive()
-		if("maneuver")
-			var/direction = value
-			return IS_FINITE(direction) && map.command_maneuver(direction)
+			return map.toggle_boost()
 		if("radar_lock")
 			return map.lock_radar_contact(value)
 		if("radar_unlock")
 			return map.clear_radar_lock()
 		if("stop")
-			map.request_brake()
-		if("emergency_brake")
-			return map.command_emergency_brake()
+			return map.request_brake()
+		if("stabilize")
+			return map.request_stabilization()
 		if("select")
 			if(!istext(value))
 				return FALSE
@@ -367,22 +377,12 @@
 				return TRUE
 			inspected_site = null
 			return map.select_site(value)
-		if("turn", "throttle")
-			var/number = value
-			if(!IS_FINITE(number) || !vessel.engines_running || map.ship_docking)
-				return FALSE
-			if(action == "turn")
-				if(!(number in list(-15, 15)))
-					return FALSE
-				map.command_course(map.requested_heading + number)
-			else
-				return map.command_throttle(number)
 		if("depart")
-			map.command_course(map.requested_heading)
+			map.cancel_autopilot()
 			return map.sail()
 		if("autopilot")
 			var/next = inspected_site || map.flight_destination()?.id
-			if(!next || map.preparing || map.ship_docking || map.autopilot.planning || map.throttle <= 0 || map.docked?.id == next || map.docked?.docking_target?.id == next || map.docked?.pad_parent?.id == next)
+			if(!next || map.preparing || map.ship_docking || map.autopilot.planning || map.docked?.id == next || map.docked?.docking_target?.id == next || map.docked?.pad_parent?.id == next)
 				return FALSE
 			if(inspected_site)
 				inspected_site = null
@@ -412,10 +412,24 @@
 	// The parent already played the button sound. Changing a local tab needs no broadcast.
 	if(action == "interface_click")
 		return FALSE
+	if(action == "manual_helm")
+		var/datum/overmap/navigation/space/map = vessel?.get_navigation()
+		return map?.command_manual_helm(ui, params)
+	if(action == "flight_assist")
+		var/datum/overmap/navigation/space/map = vessel?.get_navigation()
+		if(!map?.manual_pilot_can_fly(ui))
+			return FALSE
+		map.advance()
+		if(map.cruise_phase == OVERMAP_CRUISE_ACTIVE || map.cruise_phase == OVERMAP_CRUISE_BRAKING)
+			return FALSE
+		if(map.manual_ui && map.manual_ui.resolve() != ui)
+			return FALSE
+		map.flight_assist = !map.flight_assist
+		return TRUE
 	return navigation_command(action, params["value"], params["revision"])
 
-/** Navigation buttons use the supplied tone; the throttle lever keeps the native mechanical click. */
+/** Navigation buttons use the supplied tone, once on press. */
 /obj/machinery/computer/overmap_navigation/play_ui_sound(action, list/params)
-	if(action == "throttle" && params?["button"] != TRUE)
-		return ..()
+	if(action == "manual_helm" && params?["button"] != TRUE)
+		return
 	playsound(src, 'modular_bandastation/overmap/sound/navigation_button.wav', OVERMAP_CONSOLE_BUTTON_VOLUME, FALSE, FALSE)

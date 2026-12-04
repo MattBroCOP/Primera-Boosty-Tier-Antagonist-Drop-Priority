@@ -183,6 +183,14 @@
 	},
 /turf/open/floor/iron/smooth_half,
 /area/shuttle/overmap_ship/trurl/armory)
+"aw" = (
+/obj/machinery/ship_engine/thruster/directional/west,
+/turf/open/floor/catwalk_floor/iron_dark,
+/area/shuttle/overmap_ship/trurl/engine)
+"ax" = (
+/obj/machinery/ship_engine/thruster/directional/east,
+/turf/open/floor/catwalk_floor/iron_dark,
+/area/shuttle/overmap_ship/trurl/engine)
 "ay" = (
 /obj/effect/turf_decal/line/dark_green/line{
 	dir = 1
@@ -193,6 +201,20 @@
 /area/shuttle/overmap_ship/trurl/briefing)
 "az" = (
 /turf/closed/indestructible/riveted,
+/area/shuttle/overmap_ship/trurl/bar)
+"aA" = (
+/obj/structure/table/wood,
+/obj/machinery/chem_dispenser/drinks/beer/fullupgrade{
+	dir = 1;
+	pixel_y = 7
+	},
+/obj/effect/turf_decal/siding/wood{
+	dir = 1
+	},
+/obj/effect/turf_decal/siding/wood,
+/obj/structure/light_fake/small/directional/west,
+/obj/machinery/ship_engine/thruster/directional/west,
+/turf/open/floor/wood/large,
 /area/shuttle/overmap_ship/trurl/bar)
 "aB" = (
 /obj/structure/table/wood/fancy/royalblack,
@@ -320,6 +342,26 @@
 /obj/structure/light_fake/spot/directional/north,
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/trurl/hallway)
+"aM" = (
+/obj/effect/turf_decal/siding/corner{
+	dir = 8
+	},
+/obj/effect/turf_decal/siding{
+	dir = 8
+	},
+/obj/structure/toilet,
+/obj/structure/window/reinforced/tinted/spawner/directional/west,
+/obj/structure/light_fake/small/directional/north,
+/obj/machinery/ship_engine/thruster/directional/east,
+/turf/open/floor/iron/white/textured_corner{
+	dir = 8
+	},
+/area/shuttle/overmap_ship/trurl/cabin)
+"aN" = (
+/obj/machinery/ship_engine/thruster/directional/northwest,
+/obj/machinery/ship_engine/thruster/directional/west,
+/turf/open/indestructible/stone,
+/area/shuttle/overmap_ship/trurl/arboretum)
 "aO" = (
 /obj/effect/turf_decal/line/dark_blue{
 	dir = 1
@@ -337,6 +379,28 @@
 	dir = 1
 	},
 /area/shuttle/overmap_ship/trurl/reactor)
+"aQ" = (
+/obj/effect/turf_decal/stripes/line{
+	dir = 8
+	},
+/obj/machinery/ship_engine/thruster/directional/east,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/trurl/fore)
+"aR" = (
+/obj/effect/turf_decal/stripes/line{
+	dir = 8
+	},
+/obj/machinery/ship_engine/thruster/directional/northeast,
+/turf/open/floor/iron/dark/smooth_large,
+/area/shuttle/overmap_ship/trurl/fore)
+"aS" = (
+/obj/structure/flora/bush/lavendergrass/style_random,
+/obj/structure/flora/bush/flowers_yw/style_random,
+/obj/structure/flora/bush/flowers_pp/style_random,
+/obj/structure/window/fulltile,
+/obj/machinery/ship_engine/thruster/directional/north,
+/turf/open/floor/grass,
+/area/shuttle/overmap_ship/trurl/conference_room)
 "aT" = (
 /obj/effect/turf_decal/stripes/line,
 /turf/open/floor/mineral/plastitanium/pod,
@@ -370,6 +434,14 @@
 /obj/item/kirbyplants/random,
 /turf/open/floor/iron/dark/smooth_large,
 /area/shuttle/overmap_ship/trurl/courtroom)
+"aX" = (
+/obj/structure/flora/bush/lavendergrass/style_random,
+/obj/structure/flora/bush/flowers_yw/style_random,
+/obj/structure/flora/bush/flowers_pp/style_random,
+/obj/structure/window/fulltile,
+/obj/machinery/ship_engine/thruster/directional/north,
+/turf/open/floor/grass,
+/area/shuttle/overmap_ship/trurl/cabin/captain)
 "aY" = (
 /obj/effect/spawner/structure/window/reinforced/indestructible,
 /turf/open/floor/plating,
@@ -379,6 +451,19 @@
 /obj/structure/cable,
 /turf/open/floor/engine,
 /area/shuttle/overmap_ship/trurl/reactor)
+"ba" = (
+/obj/effect/turf_decal/tile/dark/fourcorners{
+	alpha = 50
+	},
+/obj/effect/turf_decal/tile/yellow/anticorner/contrasted{
+	dir = 4
+	},
+/obj/machinery/computer/monitor{
+	dir = 8
+	},
+/obj/machinery/overmap_cruise_controller/directional/east,
+/turf/open/floor/iron/dark,
+/area/shuttle/overmap_ship/trurl/control)
 "bb" = (
 /obj/effect/spawner/random/vending/snackvend,
 /obj/effect/turf_decal/line/dark_blue{
@@ -394,20 +479,6 @@
 /obj/structure/table/wood/fancy/royalblack,
 /turf/open/floor/carpet/green,
 /area/shuttle/overmap_ship/trurl/srt)
-"bd" = (
-/obj/effect/turf_decal/siding/corner{
-	dir = 8
-	},
-/obj/effect/turf_decal/siding{
-	dir = 8
-	},
-/obj/structure/toilet,
-/obj/structure/window/reinforced/tinted/spawner/directional/west,
-/obj/structure/light_fake/small/directional/north,
-/turf/open/floor/iron/white/textured_corner{
-	dir = 8
-	},
-/area/shuttle/overmap_ship/trurl/cabin)
 "bf" = (
 /obj/structure/cable/layer1,
 /turf/open/floor/engine,
@@ -6664,19 +6735,6 @@
 /obj/machinery/recharge_station,
 /turf/open/floor/iron/smooth_large,
 /area/shuttle/overmap_ship/trurl/armory)
-"tJ" = (
-/obj/structure/table/wood,
-/obj/machinery/chem_dispenser/drinks/beer/fullupgrade{
-	dir = 1;
-	pixel_y = 7
-	},
-/obj/effect/turf_decal/siding/wood{
-	dir = 1
-	},
-/obj/effect/turf_decal/siding/wood,
-/obj/structure/light_fake/small/directional/west,
-/turf/open/floor/wood/large,
-/area/shuttle/overmap_ship/trurl/bar)
 "tK" = (
 /turf/open/floor/iron/dark/textured_half{
 	dir = 1
@@ -9267,18 +9325,6 @@
 	},
 /turf/open/floor/engine,
 /area/shuttle/overmap_ship/trurl/reactor)
-"BD" = (
-/obj/effect/turf_decal/tile/dark/fourcorners{
-	alpha = 50
-	},
-/obj/effect/turf_decal/tile/yellow/anticorner/contrasted{
-	dir = 4
-	},
-/obj/machinery/computer/monitor{
-	dir = 8
-	},
-/turf/open/floor/iron/dark,
-/area/shuttle/overmap_ship/trurl/control)
 "BE" = (
 /turf/open/openspace,
 /area/shuttle/overmap_ship/trurl/srt)
@@ -47716,7 +47762,7 @@ OW
 Ic
 qb
 cn
-tJ
+aA
 az
 BQ
 zE
@@ -47842,7 +47888,7 @@ FM
 FM
 TD
 SH
-HL
+aN
 io
 xQ
 VT
@@ -47914,7 +47960,7 @@ FM
 FM
 Jh
 Jh
-bP
+aw
 bP
 Jh
 rF
@@ -49803,7 +49849,7 @@ Um
 FM
 FM
 VN
-fm
+aS
 fm
 fm
 Yw
@@ -51919,7 +51965,7 @@ Hh
 PI
 rO
 rO
-BD
+ba
 ZG
 lX
 Sf
@@ -52384,7 +52430,7 @@ FM
 FM
 FM
 SX
-dW
+aX
 rC
 Hb
 Hb
@@ -54298,7 +54344,7 @@ FM
 FM
 Jh
 Jh
-bP
+ax
 bP
 Jh
 rF
@@ -54821,7 +54867,7 @@ FM
 MH
 Ym
 Ym
-dT
+aR
 dT
 Nc
 RF
@@ -54830,7 +54876,7 @@ dT
 dT
 dT
 dT
-dT
+aQ
 Nc
 RF
 dT
@@ -55908,7 +55954,7 @@ hC
 tF
 PC
 ys
-bd
+aM
 bI
 Cf
 gQ
