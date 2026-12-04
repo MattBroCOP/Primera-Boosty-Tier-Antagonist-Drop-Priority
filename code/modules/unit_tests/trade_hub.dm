@@ -1148,6 +1148,49 @@
 		qdel(delivery)
 	TEST_ASSERT_EQUAL(cargo_account.account_balance, cargo_balance, "Personal purchases must not draw on cargo's budget.")
 
+/// Each local MODsuit needs private standing and pays out the advertised variant to the patrol.
+/datum/unit_test/trade_hub/patrol_modsuits/Run()
+	var/obj/machinery/trade_hub_core/corporate/supplier = allocate(/obj/machinery/trade_hub_core/corporate)
+	supplier.hub_id = "patrol_modsuits_[REF(src)]"
+	output_pad.hub_id = supplier.hub_id
+	var/obj/machinery/computer/trade_hub/terminal = create_terminal(supplier)
+	var/mob/living/carbon/human/buyer = allocate(/mob/living/carbon/human/consistent, get_turf(input_pad))
+	buyer.mind_initialize()
+	var/datum/tgui/ui = create_session(buyer, terminal)
+	var/obj/item/holochip/wallet = allocate(/obj/item/holochip, get_turf(buyer), 12000)
+	TEST_ASSERT(buyer.put_in_active_hand(wallet), "The buyer could not hold their cash.")
+	var/list/modsuits = list(
+		"/datum/supply_pack/patrol_modsuit/security" = /obj/item/mod/control/pre_equipped/responsory/security,
+		"/datum/supply_pack/patrol_modsuit/medic" = /obj/item/mod/control/pre_equipped/responsory/medic,
+		"/datum/supply_pack/patrol_modsuit/engineer" = /obj/item/mod/control/pre_equipped/responsory/engineer,
+		"/datum/supply_pack/patrol_modsuit/commander" = /obj/item/mod/control/pre_equipped/responsory/commander,
+	)
+	var/datum/job/station_job = SSjob.get_job_type(/datum/job/cargo_technician)
+	var/datum/job/patrol_job = SSjob.get_job_type(/datum/job/away_mission/nt_patrol_commander)
+	for(var/pack_id, expected_suit in modsuits)
+		var/list/order = list("id" = pack_id, "payment" = "cash")
+		buyer.mind.set_assigned_role(station_job)
+		supplier.nt_reputation = 79
+		var/cash_before = wallet.credits
+		TEST_ASSERT_NULL(find_entry(terminal, pack_id, user = buyer), "[pack_id] was shown below 80 standing.")
+		terminal.ui_act("buy", order, ui)
+		TEST_ASSERT(!terminal.ui_data(buyer)["receipt"]["success"], "A cash purchase bypassed private standing for [pack_id].")
+		TEST_ASSERT_EQUAL(wallet.credits, cash_before, "A denied purchase took the buyer's cash.")
+		supplier.nt_reputation = 80
+		TEST_ASSERT_NOTNULL(find_entry(terminal, pack_id, user = buyer), "[pack_id] was missing at 80 standing.")
+		TEST_ASSERT_NULL(SSshuttle.supply_packs[text2path(pack_id)], "[pack_id] leaked into station cargo.")
+		buyer.mind.set_assigned_role(patrol_job)
+		var/list/offer = find_entry(terminal, pack_id, user = buyer)
+		TEST_ASSERT(offer?["cash_allowed"] && offer["price"] > 0, "Patrol could not get a cash quote for [pack_id].")
+		terminal.ui_act("buy", order, ui)
+		TEST_ASSERT(terminal.ui_data(buyer)["receipt"]["success"], "Patrol could not buy [pack_id] for cash.")
+		TEST_ASSERT_EQUAL(wallet.credits, cash_before - offer["price"], "The terminal charged more or less than the quote.")
+		var/obj/structure/closet/crate/delivery = locate() in get_turf(output_pad)
+		TEST_ASSERT_NOTNULL(delivery, "The hub did not deliver the crate for [pack_id].")
+		var/obj/item/mod/control/suit = locate() in delivery
+		TEST_ASSERT_EQUAL(suit?.type, expected_suit, "The delivered MODsuit did not match [pack_id].")
+		qdel(delivery)
+
 /// A patrol assignment and each issued ID independently restrict spending, even at a shared console.
 /datum/unit_test/trade_hub/patrol_budget/Run()
 	var/mob/living/carbon/human/operator = allocate(/mob/living/carbon/human/consistent, get_turf(input_pad))

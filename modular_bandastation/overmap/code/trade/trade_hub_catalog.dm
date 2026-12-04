@@ -1004,7 +1004,13 @@
 	patrol_reputation = 90
 	default_stock = 1
 	batch_credit_target = 2000
-	private_packs = list(/datum/supply_pack/emergency/patrol_rescue)
+	private_packs = list(
+		/datum/supply_pack/emergency/patrol_rescue,
+		/datum/supply_pack/patrol_modsuit/security,
+		/datum/supply_pack/patrol_modsuit/medic,
+		/datum/supply_pack/patrol_modsuit/engineer,
+		/datum/supply_pack/patrol_modsuit/commander,
+	)
 	catalogue_groups = list(
 		"Engineering" = "Инструменты",
 		"Engine Construction" = "Электроника",
@@ -1032,6 +1038,10 @@
 		/datum/supply_pack/medical/medipen_variety = "Медикаменты",
 		/datum/supply_pack/medical/experimentalmedicine = "Медикаменты",
 		/datum/supply_pack/emergency/patrol_rescue = "Аварийное снабжение",
+		/datum/supply_pack/patrol_modsuit/security = "Снаряжение ОБР",
+		/datum/supply_pack/patrol_modsuit/medic = "Снаряжение ОБР",
+		/datum/supply_pack/patrol_modsuit/engineer = "Снаряжение ОБР",
+		/datum/supply_pack/patrol_modsuit/commander = "Снаряжение ОБР",
 		/datum/supply_pack/security/armory/ship_ammunition/light = "Оружейные поставки",
 		/datum/supply_pack/security/armory/ship_ammunition/heavy = "Оружейные поставки",
 		/datum/supply_pack/security/armory/ship_ammunition/plasma = "Оружейные поставки",
@@ -1160,3 +1170,31 @@
 		/obj/item/defibrillator/compact/combat/nanotrasen,
 		/obj/item/storage/medkit/regular = 2,
 	)
+
+/datum/supply_pack/patrol_modsuit
+	order_flags = ORDER_TRADE_HUB_ONLY
+	cost = CARGO_CRATE_VALUE * 10
+
+/datum/supply_pack/patrol_modsuit/security
+	name = "Модсьют бойца ОБР"
+	desc = "Штатный модсьют бойца с наплечными распылителями перцового состава."
+	crate_name = "ящик с модсьютом бойца ОБР"
+	contains = list(/obj/item/mod/control/pre_equipped/responsory/security)
+
+/datum/supply_pack/patrol_modsuit/medic
+	name = "Модсьют медика ОБР"
+	desc = "Штатный модсьют медика с модулем быстрой переноски пострадавших."
+	crate_name = "ящик с модсьютом медика ОБР"
+	contains = list(/obj/item/mod/control/pre_equipped/responsory/medic)
+
+/datum/supply_pack/patrol_modsuit/engineer
+	name = "Модсьют инженера ОБР"
+	desc = "Штатный модсьют инженера с модулем радиационной защиты."
+	crate_name = "ящик с модсьютом инженера ОБР"
+	contains = list(/obj/item/mod/control/pre_equipped/responsory/engineer)
+
+/datum/supply_pack/patrol_modsuit/commander
+	name = "Модсьют командира ОБР"
+	desc = "Штатный модсьют командира с модулем усиленного удара ногой."
+	crate_name = "ящик с модсьютом командира ОБР"
+	contains = list(/obj/item/mod/control/pre_equipped/responsory/commander)
