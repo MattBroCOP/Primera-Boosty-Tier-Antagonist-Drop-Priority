@@ -43630,6 +43630,21 @@
 /obj/structure/bed/maint,
 /turf/open/floor/iron,
 /area/station/security/brig)
+"kgO" = (
+/obj/effect/turf_decal/tile/blue/half/contrasted,
+/obj/machinery/firealarm/directional/south,
+/obj/structure/table/reinforced,
+/obj/item/command_tablet,
+/obj/item/command_tablet{
+	pixel_x = 0;
+	pixel_y = 4
+	},
+/obj/item/command_tablet{
+	pixel_x = 0;
+	pixel_y = 9
+	},
+/turf/open/floor/iron,
+/area/station/command/bridge)
 "kgT" = (
 /obj/machinery/atmospherics/pipe/smart/manifold4w/scrubbers/hidden/layer2,
 /obj/machinery/atmospherics/pipe/smart/manifold4w/supply/hidden/layer4,
@@ -199652,7 +199667,7 @@ pvq
 mpC
 ghC
 fQC
-cDs
+kgO
 kzO
 kzO
 kzO
