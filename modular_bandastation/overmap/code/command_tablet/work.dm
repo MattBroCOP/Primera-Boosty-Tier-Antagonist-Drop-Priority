@@ -144,19 +144,19 @@
 	var/department = staff_departments[role]
 	return department && (department in job?.departments_list)
 
-/datum/command_tablet_service/proc/notify_role(role, message)
+/datum/command_tablet_service/proc/notify_role(role, message, tablet_alert = FALSE, datum/record/crew/exclude)
 	if(role == COMMAND_TABLET_CAPTAIN)
 		var/datum/record/crew/captain = captain_record?.resolve() || find_member(captain_mind?.resolve())
 		if(!captain && is_acting_captain(acting_record?.resolve()))
 			captain = acting_record.resolve()
-		if(captain)
-			notify_member(captain, message)
+		if(captain && captain != exclude)
+			notify_member(captain, message, tablet_alert)
 		return
 	for(var/record_ref in assignments)
 		if(assignments[record_ref] == role)
 			var/datum/record/crew/record = crew_member(record_ref)
-			if(record)
-				notify_member(record, message)
+			if(record && record != exclude)
+				notify_member(record, message, tablet_alert)
 
 /datum/command_tablet_service/proc/transfer(datum/record/crew/member, role, list/params, bonus)
 	var/account_id = params["account"]

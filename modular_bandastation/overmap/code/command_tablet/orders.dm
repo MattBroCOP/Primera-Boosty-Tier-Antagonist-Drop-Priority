@@ -45,6 +45,8 @@
 		release_reservation()
 		status = "submitted"
 		append_event("Срок предложения истёк", null, "Резерв освобождён.")
+		if(GLOB.command_tablets.orders[id] == src)
+			GLOB.command_tablets.notify_role(ACCOUNT_CAR, "Срок предложения по заявке №[id] истёк. Подготовьте новое предложение.", tablet_alert = TRUE)
 
 /datum/command_tablet_order/proc/append_event(event, actor, detail)
 	history += list(list(
@@ -83,10 +85,10 @@
 		order.requester_name = member.name
 		order.status = "department_review"
 		order.append_event("Запрошено согласование отдела", member.name, order.reason)
-		notify_role(department_role(department), "Заявка на согласование от [member.name]: [title], [count] шт.")
+		notify_role(department_role(department), "Заявка на согласование от [member.name]: [title], [count] шт.", tablet_alert = TRUE, exclude = member)
 		return null
 	order.append_event("Заявка отправлена", member.name, order.reason)
-	notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [title], [count] шт.")
+	notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [title], [count] шт.", tablet_alert = TRUE)
 	return null
 
 /datum/command_tablet_service/proc/can_request_order(datum/record/crew/member, department_id)
@@ -127,7 +129,7 @@
 			if(requester)
 				notify_member(requester, approve ? "Заявка №[order.id] передана в снабжение." : "Заявка №[order.id] отклонена. [comment]")
 			if(approve)
-				notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [order.title], [order.count] шт.")
+				notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [order.title], [order.count] шт.", tablet_alert = TRUE)
 		if("propose_order")
 			if(!is_cargo || !(order.status in list("submitted", "proposed", "approved")) || order.purchased >= order.count)
 				return "Согласование недоступно."
@@ -141,7 +143,7 @@
 			order.reserved = amount
 			order.status = "approved"
 			order.append_event("Лимит согласован", member.name, "[amount] кр. [comment]")
-			notify_role(ACCOUNT_CAR, "Заявка №[order.id] согласована. Лимит [amount] кр.")
+			notify_role(ACCOUNT_CAR, "Заявка №[order.id] согласована. Лимит [amount] кр.", tablet_alert = TRUE)
 		if("cancel_order")
 			if((!manages_budget && !is_cargo) || !(order.status in list("submitted", "proposed", "approved")) || order.purchased >= order.count)
 				return "Отмена недоступна."
@@ -153,7 +155,7 @@
 				return "Предложение недоступно для пересмотра."
 			order.status = "submitted"
 			order.append_event("Запрошен пересмотр", member.name, comment)
-			notify_role(ACCOUNT_CAR, "Заявка №[order.id] возвращена на согласование. [comment]")
+			notify_role(ACCOUNT_CAR, "Заявка №[order.id] возвращена на согласование. [comment]", tablet_alert = TRUE)
 		if("dispatch_order")
 			var/count = command_tablet_number(params["count"])
 			if(!is_cargo || !count || count > order.purchased - order.delivered)
@@ -169,14 +171,15 @@
 				source = " · [pickup["hub"]]"
 				if(!pickup["remaining"])
 					order.pickups -= pickup_id
+			var/needs_receipt = order.delivered == order.received
 			order.delivered += count
 			if(order.delivered == order.count)
 				order.status = "ready"
 			order.append_event("Доставлен груз", member.name, "[count] шт.[source] · [order.destination]")
-			notify_role(department_role(order.department_id), "Груз заявки №[order.id] готов к выдаче: [count] шт. · [order.destination].")
 			var/datum/record/crew/recipient = crew_member(order.recipient_ref)
+			notify_role(department_role(order.department_id), "Груз заявки №[order.id] готов к выдаче: [count] шт. · [order.destination].", tablet_alert = needs_receipt, exclude = recipient)
 			if(recipient)
-				notify_member(recipient, "Заберите груз заявки №[order.id]: [count] шт. · [order.destination].")
+				notify_member(recipient, "Заберите груз заявки №[order.id]: [count] шт. · [order.destination].", tablet_alert = needs_receipt)
 		if("receive_order")
 			var/count = command_tablet_number(params["count"])
 			if(role == COMMAND_TABLET_ADJUTANT || (!manages_budget && REF(member) != order.recipient_ref) || !count || count > order.delivered - order.received)
@@ -203,6 +206,7 @@
 	var/datum/supply_pack/pack = SSshuttle.trade_hub_supply_packs[pack_type]
 	if(!hub.has_available_pack(pack_type, pack, hub.get_reputation(user)))
 		return "Этот товар сейчас недоступен в выбранном узле."
+	var/needs_approval = order.status != "proposed" || order.expires <= world.time
 	order.release_reservation()
 	if(order.expiry_timer)
 		deltimer(order.expiry_timer)
@@ -215,7 +219,7 @@
 	order.expires = world.time + (minutes MINUTES)
 	order.expiry_timer = addtimer(CALLBACK(order, TYPE_PROC_REF(/datum/command_tablet_order, expire)), minutes MINUTES, TIMER_STOPPABLE)
 	order.append_event("Выставлено предложение", member.name, "[pack.name] · [hub.name] · до [unit_price] кр. за ящик")
-	notify_role(order_approval_role(order.department_id), "Для заявки №[order.id] выставлено предложение.")
+	notify_role(order_approval_role(order.department_id), "Для заявки №[order.id] выставлено предложение.", tablet_alert = needs_approval)
 	return null
 
 /// Cargo prepares the prices, so the captain authorizes purchases on its account.
@@ -286,6 +290,7 @@
 	if(unit_price > price)
 		account.command_tablet_release(unit_price - price)
 	reserved -= unit_price
+	var/needs_dispatch = purchased == delivered
 	purchased++
 	var/pickup_id = "[offer_revision]"
 	var/list/pickup = pickups[pickup_id]
@@ -300,4 +305,6 @@
 		expiry_timer = null
 	shipment.name = "[shipment.name] (заявка №[id])"
 	append_event("Закуплен ящик", user.real_name, "[pack_name] · [price] кр. · [core.name]")
+	if(needs_dispatch)
+		GLOB.command_tablets.notify_role(ACCOUNT_CAR, "Груз заявки №[id] закуплен в узле «[core.name]». Заберите его и отметьте доставку.", tablet_alert = TRUE)
 	return TRUE

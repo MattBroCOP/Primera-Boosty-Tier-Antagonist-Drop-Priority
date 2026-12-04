@@ -365,6 +365,23 @@
 	var/obj/item/command_tablet/other_tablet = allocate(/obj/item/command_tablet)
 	TEST_ASSERT_NOTNULL(other_tablet.session.login(employee, other_tablet, code), "An old code cannot be redeemed on another tablet.")
 	TEST_ASSERT_NULL(other_tablet.session.login(employee, other_tablet), "The same personal account can reopen its acting role without another code.")
+	var/obj/item/storage/backpack/bag = allocate(/obj/item/storage/backpack)
+	TEST_ASSERT(employee.equip_to_slot_if_possible(bag, ITEM_SLOT_BACK), "The employee must be wearing the backpack.")
+	var/obj/item/modular_computer/pda/pda = allocate(/obj/item/modular_computer/pda)
+	TEST_ASSERT(pda.insert_id(card, employee), "The PDA must contain the same personal ID.")
+	TEST_ASSERT(bag.atom_storage.attempt_insert(pda, messages = FALSE), "The PDA must fit into the worn backpack.")
+	TEST_ASSERT_EQUAL(other_tablet.session.active_record(employee, other_tablet), member, "Putting the same ID into a carried PDA must keep the session valid.")
+	TEST_ASSERT_NULL(other_tablet.session.login(employee, other_tablet), "The tablet must accept a personal ID inside the carried PDA.")
+	TEST_ASSERT_EQUAL(service.authenticated_role(employee), "captain", "The same card must authorize a budget at external consoles.")
+	card.set_account(other_account)
+	TEST_ASSERT_NOTNULL(other_tablet.session.login(employee, other_tablet), "An ID in a carried PDA must still match the employee's personal account.")
+	card.set_account(personal)
+	TEST_ASSERT_NULL(other_tablet.session.login(employee, other_tablet), "Restoring the correct account must allow login again.")
+	pda.forceMove(get_turf(employee))
+	TEST_ASSERT_NULL(other_tablet.session.active_record(employee, other_tablet), "Dropping the PDA must revoke the open session.")
+	TEST_ASSERT_NOTNULL(other_tablet.session.login(employee, other_tablet), "A PDA on the floor cannot be used to log in.")
+	TEST_ASSERT(bag.atom_storage.attempt_insert(pda, messages = FALSE), "The PDA must fit into the backpack again.")
+	TEST_ASSERT_NULL(other_tablet.session.login(employee, other_tablet), "Picking up the PDA must allow the verified user to log in again.")
 
 	var/mob/living/carbon/human/consistent/captain = allocate(/mob/living/carbon/human/consistent)
 	var/datum/mind/captain_mind = allocate(/datum/mind)
@@ -380,6 +397,49 @@
 	allocated += captain_identity
 	TEST_ASSERT_EQUAL(service.get_role(captain_member), "captain", "The regular captain takes over even when entered in the manifest after registration.")
 	TEST_ASSERT_NULL(other_tablet.session.active_record(employee, other_tablet), "The acting captain's open session must lose access on captain arrival.")
+
+/// Observe the sound handed to the client without needing a connected player.
+/mob/living/carbon/human/consistent/command_tablet_alert_listener
+	var/order_alerts = 0
+
+/mob/living/carbon/human/consistent/command_tablet_alert_listener/playsound_local(turf/turf_source, soundin, vol as num, vary, frequency, falloff_exponent = SOUND_FALLOFF_EXPONENT, channel = 0, pressure_affected = TRUE, sound/sound_to_use, max_distance, falloff_distance = SOUND_DEFAULT_FALLOFF_DISTANCE, distance_multiplier = 1, use_reverb = TRUE, wait = FALSE, datum/preference/numeric/volume/volume_preference = null, min_volume = 5, audible_description)
+	. = ..()
+	if(soundin == 'sound/machines/beep/twobeep_high.ogg')
+		order_alerts++
+
+/datum/unit_test/command_tablet_order_alert/Run()
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	var/mob/living/carbon/human/consistent/command_tablet_alert_listener/cargo = allocate(/mob/living/carbon/human/consistent/command_tablet_alert_listener)
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = cargo
+	cargo.mind = mind
+	mind.assigned_role = SSjob.get_job_type(/datum/job/quartermaster)
+	GLOB.manifest.inject(cargo, initial_join = TRUE)
+	var/datum/record/crew/member = service.find_member(mind)
+	TEST_ASSERT_NOTNULL(member, "The notified quartermaster must be in the crew manifest.")
+	allocated += member
+	var/datum/record/locked/identity = locate(member.lock_ref) in GLOB.manifest.locked
+	allocated += identity
+	service.assignments[REF(member)] = ACCOUNT_CAR
+
+	var/obj/machinery/ntnet_relay/relay = allocate(/obj/machinery/ntnet_relay)
+	relay.set_is_operational(TRUE)
+	var/obj/item/storage/backpack/bag = allocate(/obj/item/storage/backpack)
+	TEST_ASSERT(cargo.equip_to_slot_if_possible(bag, ITEM_SLOT_BACK), "The quartermaster must be wearing the backpack.")
+	var/obj/item/command_tablet/tablet = allocate(/obj/item/command_tablet)
+	var/obj/item/command_tablet/other_tablet = allocate(/obj/item/command_tablet)
+	TEST_ASSERT(bag.atom_storage.attempt_insert(tablet, messages = FALSE), "The first tablet must be in the backpack.")
+	TEST_ASSERT(bag.atom_storage.attempt_insert(other_tablet, messages = FALSE), "The second tablet must be in the backpack.")
+	var/datum/record/crew/head = allocate(/datum/record/crew)
+	var/list/request = list("title" = "Repair parts", "count" = 1, "destination" = "Engineering")
+	TEST_ASSERT_NULL(service.create_order(head, ACCOUNT_ENG, request), "An Engineering order should reach Cargo for a quote.")
+	TEST_ASSERT_EQUAL(cargo.order_alerts, 1, "One actionable order should play one local sound even with two tablets and no active session.")
+	service.notify_role(ACCOUNT_CAR, "The applicant has been informed.")
+	TEST_ASSERT_EQUAL(cargo.order_alerts, 1, "An informational notice must not play the order alert.")
+	tablet.set_frozen(TRUE)
+	other_tablet.set_frozen(TRUE)
+	TEST_ASSERT_NULL(service.create_order(head, ACCOUNT_ENG, request), "Cargo should still receive requests when the devices are frozen.")
+	TEST_ASSERT_EQUAL(cargo.order_alerts, 1, "Frozen tablets must not play an order alert.")
 
 /datum/unit_test/command_tablet_task_assignees/Run()
 	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)

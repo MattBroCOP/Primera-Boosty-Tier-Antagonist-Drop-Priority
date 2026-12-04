@@ -86,15 +86,34 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 
 /// The role never derives from the user-editable fields or access list of an ID card.
 /datum/command_tablet_service/proc/can_identify(mob/living/carbon/human/user, obj/item/card/id/card, datum/record/crew/record)
-	return istype(user) && card && (record in GLOB.manifest.general) && record_mind(record) == user.mind && card.registered_name == user.real_name && card.registered_account && card.registered_account == SSeconomy.bank_accounts_by_id["[user.account_id]"]
+	return istype(user) && istype(card) && (record in GLOB.manifest.general) && record_mind(record) == user.mind && card.registered_name == user.real_name && card.registered_account && card.registered_account == SSeconomy.bank_accounts_by_id["[user.account_id]"]
+
+/// A session checks its original card directly, including when it moves into a carried PDA.
+/datum/command_tablet_service/proc/identity_card(mob/living/carbon/human/user, datum/record/crew/record, obj/item/card/id/expected_card) as /obj/item/card/id
+	if(!istype(user) || !record)
+		return null
+	var/obj/item/card/id/card = user.get_idcard(TRUE)
+	if((!expected_card || expected_card == card) && can_identify(user, card, record))
+		return card
+	if(expected_card)
+		var/obj/item/modular_computer/pda/slotted_pda = expected_card.loc
+		if(istype(slotted_pda) && slotted_pda.GetID() == expected_card && user.contains(slotted_pda) && can_identify(user, expected_card, record))
+			return expected_card
+		return null
+	for(var/obj/item/modular_computer/pda/pda as anything in user.get_all_contents_type(/obj/item/modular_computer/pda))
+		card = pda.GetID()
+		if(card?.loc == pda && can_identify(user, card, record))
+			return card
+	return null
 
 /// Verify personal credentials and the current roster for purchases outside the tablet.
 /datum/command_tablet_service/proc/authenticated_role(mob/living/carbon/human/user)
 	if(!enabled() || !istype(user))
 		return null
 	var/datum/record/crew/record = find_member(user.mind)
-	if(can_identify(user, user.get_idcard(TRUE), record))
-		return get_role(record)
+	var/role = get_role(record)
+	if(role && identity_card(user, record))
+		return role
 	return null
 
 /datum/command_tablet_service/proc/member_account(datum/record/crew/member) as /datum/bank_account
@@ -201,16 +220,25 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 		if(tablet)
 			SStgui.update_uis(tablet)
 
-/datum/command_tablet_service/proc/notify_member(datum/record/crew/record, message)
+/datum/command_tablet_service/proc/notify_member(datum/record/crew/record, message, tablet_alert = FALSE)
 	var/datum/mind/mind = record_mind(record)
 	var/mob/living/current = mind?.current
 	if(!current)
 		return
-	for(var/obj/item/modular_computer/pda/pda in current.contents)
-		var/datum/computer_file/program/command_tasks/program = pda.find_file_by_name("command_tasks")
-		if(program && pda.get_ntnet_status())
-			pda.alert_call(program, message)
-			return
+	if(tablet_alert)
+		var/role = get_role(record)
+		if(role && role != COMMAND_TABLET_ADJUTANT && current.stat != DEAD && find_functional_ntnet_relay())
+			for(var/obj/item/command_tablet/tablet as anything in current.get_all_contents_type(/obj/item/command_tablet))
+				if(tablet.frozen)
+					continue
+				current.playsound_local(get_turf(tablet), 'sound/machines/beep/twobeep_high.ogg', 50, FALSE, pressure_affected = FALSE)
+				break
+	else
+		for(var/obj/item/modular_computer/pda/pda in current.contents)
+			var/datum/computer_file/program/command_tasks/program = pda.find_file_by_name("command_tasks")
+			if(program?.alert_able && pda.get_ntnet_status())
+				pda.alert_call(program, message)
+				return
 	to_chat(current, span_notice("Командный планшет: [message]"))
 
 /datum/command_tablet_service/proc/new_id()

@@ -136,8 +136,8 @@
 		return null
 	var/datum/record/crew/record = record_ref.resolve()
 	var/datum/command_tablet_service/service = GLOB.command_tablets
-	var/obj/item/card/id/card = user.get_idcard(TRUE)
-	if(!record || card != card_ref?.resolve() || !service.can_identify(user, card, record) || (tablet && (tablet.frozen || !find_functional_ntnet_relay() || service.get_role(record) != signed_role)))
+	var/obj/item/card/id/card = card_ref?.resolve()
+	if(!card || !service.identity_card(user, record, card) || (tablet && (tablet.frozen || !find_functional_ntnet_relay() || service.get_role(record) != signed_role)))
 		logout()
 		return null
 	return record
@@ -150,8 +150,8 @@
 		return "Планшет заморожен или связи с NTNet нет."
 	var/datum/command_tablet_service/service = GLOB.command_tablets
 	var/datum/record/crew/record = service.find_member(user.mind)
-	var/obj/item/card/id/card = user.get_idcard(TRUE)
-	if(!record || !service.can_identify(user, card, record))
+	var/obj/item/card/id/card = service.identity_card(user, record)
+	if(!card)
 		return "Предъявите свою ID, зарегистрированную в манифесте."
 	if(!isnull(acting_code))
 		if(!tablet)
