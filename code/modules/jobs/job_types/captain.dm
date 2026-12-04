@@ -55,6 +55,10 @@
 /datum/job/captain/get_captaincy_announcement(mob/living/captain)
 	return "Капитан [captain.real_name] на борту!"
 
+/datum/job/captain/after_latejoin_spawn(mob/living/spawning)
+	. = ..()
+	GLOB.command_tablets.register_captain(spawning)
+
 /datum/job/captain/get_radio_information()
 	. = ..()
 	. += "\nУ вас есть доступ к радиоканалам всех отделов на станции, но по умолчанию они отключены. Для получения большей информации осмотрите наушник."

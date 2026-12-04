@@ -10,7 +10,6 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 	var/list/assignments = list()
 	var/datum/weakref/captain_record
 	var/datum/weakref/captain_mind
-	var/datum/weakref/acting_mind
 	var/list/tablets = list()
 	var/list/tablet_recipients = list()
 	var/list/tasks = list()
@@ -108,12 +107,9 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 /datum/command_tablet_service/proc/get_role(datum/record/crew/record)
 	if(!(record in GLOB.manifest.general))
 		return null
-	if(captain_record?.resolve() == record)
+	var/datum/mind/regular_captain = captain_mind?.resolve()
+	if(captain_record?.resolve() == record || (regular_captain && regular_captain == record_mind(record)) || is_acting_captain(record))
 		return COMMAND_TABLET_CAPTAIN
-	if(!captain_record && (captain_mind?.resolve() == record_mind(record) || acting_mind?.resolve() == record_mind(record)))
-		var/datum/mind/owner = record_mind(record)
-		if(owner && (!captain_mind?.resolve() || captain_mind.resolve() == owner))
-			return COMMAND_TABLET_CAPTAIN
 	return assignments[REF(record)]
 
 /datum/command_tablet_service/proc/can_spend(role, account_id)
@@ -123,21 +119,16 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 		return FALSE
 	return role == account_id || (role == ACCOUNT_SRV && account_id == ACCOUNT_CIV)
 
-/// An official captaincy event may replace the captain without deriving authority from an ID.
-/datum/command_tablet_service/proc/register_captain(mob/living/carbon/human/captain, acting)
-	if(!enabled() || !captain.mind)
+/// A regular captain takes precedence over a temporary holder of tablet permissions.
+/datum/command_tablet_service/proc/register_captain(mob/living/carbon/human/captain)
+	if(!enabled() || !istype(captain) || !is_captain_job(captain.mind?.assigned_role))
 		return
-	if(acting)
-		if(captain_mind?.resolve())
-			return
-		acting_mind = WEAKREF(captain.mind)
-	else
-		captain_mind = WEAKREF(captain.mind)
-		acting_mind = null
-	var/datum/record/crew/record = find_member(captain.mind)
-	captain_record = record ? WEAKREF(record) : null
-	if(acting || seeded)
-		issue_tablet(captain)
+	captain_mind = WEAKREF(captain.mind)
+	captain_record = WEAKREF(find_member(captain.mind))
+	acting_record = null
+	acting_account = null
+	issue_tablet(captain)
+	refresh_tablets()
 
 /// Initial jobs only populate the round's default roster. They have no power after this pass.
 /datum/command_tablet_service/proc/seed_roundstart()
@@ -152,12 +143,8 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 		var/role = starting_roles[job.type]
 		if(role)
 			assignments[REF(record)] = role
-		var/is_captain = mind == captain_mind?.resolve() || mind == acting_mind?.resolve() || istype(job, /datum/job/captain)
-		if(is_captain)
-			if(istype(job, /datum/job/captain))
-				captain_mind = WEAKREF(mind)
-				acting_mind = null
-			captain_record = WEAKREF(record)
+		if(is_captain_job(job))
+			register_captain(mind.current)
 
 /// A job outfit supplies gear independently of who holds the corresponding tablet role.
 /datum/command_tablet_service/proc/equip_outfit_tablet(mob/living/carbon/human/user, job_type)

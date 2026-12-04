@@ -926,7 +926,6 @@ SUBSYSTEM_DEF(job)
 			id_card.add_wildcards(list(ACCESS_COMMAND), mode=FORCE_ADD_ALL)
 
 	assigned_captain = TRUE
-	GLOB.command_tablets.register_captain(new_captain, acting_captain)
 
 /// Send a drop pod containing a piece of paper with the spare ID safe code to loc
 /datum/controller/subsystem/job/proc/send_spare_id_safe_code(loc)

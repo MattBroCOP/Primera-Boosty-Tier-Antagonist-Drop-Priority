@@ -51,6 +51,16 @@ export function CommandTablet() {
 
 function TabletContent() {
   const { act, data } = useBackend<CommandData>();
+  const [actingLogin, setActingLogin] = useState(false);
+  const [actingCode, setActingCode] = useState('');
+  const showActingLogin = !!data.canUseActingCode && !data.pda;
+  const codeReady = /^[a-f\d]{12}$/i.test(actingCode.trim());
+
+  function signInAsActing() {
+    if (!codeReady) return;
+    act('sign_in', { actingCode: actingCode.trim() });
+    setActingCode('');
+  }
 
   if (data.frozen) {
     return (
@@ -73,6 +83,53 @@ function TabletContent() {
         <Button icon="id-card" onClick={() => act('sign_in')}>
           Войти по ID-карте
         </Button>
+        {showActingLogin && (
+          <Button
+            icon="user-shield"
+            selected={actingLogin}
+            onClick={() => {
+              setActingLogin(!actingLogin);
+              setActingCode('');
+            }}
+          >
+            Войти как ИО капитана
+          </Button>
+        )}
+        {showActingLogin && actingLogin && (
+          <Box mt={1}>
+            <label htmlFor="acting-captain-code">
+              Код из сейфа с запасной ID
+            </label>
+            <Stack mt={0.5} align="center" wrap="wrap">
+              <Stack.Item>
+                <input
+                  id="acting-captain-code"
+                  className="Input Input--monospace"
+                  type="password"
+                  autoComplete="off"
+                  maxLength={12}
+                  value={actingCode}
+                  onChange={(event) => setActingCode(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      signInAsActing();
+                    }
+                  }}
+                />
+              </Stack.Item>
+              <Stack.Item>
+                <Button
+                  icon="key"
+                  disabled={!codeReady}
+                  onClick={signInAsActing}
+                >
+                  Активировать код
+                </Button>
+              </Stack.Item>
+            </Stack>
+          </Box>
+        )}
       </Section>
     );
   }

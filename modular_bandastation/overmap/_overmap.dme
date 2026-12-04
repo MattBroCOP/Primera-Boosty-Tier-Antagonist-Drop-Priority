@@ -99,6 +99,7 @@
 #include "code/trade/trade_hub_rewards.dm"
 #include "code/trade/sector_trade_monitor.dm"
 #include "code/command_tablet/service.dm"
+#include "code/command_tablet/acting_access.dm"
 #include "code/command_tablet/work.dm"
 #include "code/command_tablet/orders.dm"
 #include "code/command_tablet/interface.dm"

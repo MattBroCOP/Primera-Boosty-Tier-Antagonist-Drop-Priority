@@ -113,7 +113,9 @@
 
 /datum/command_tablet_service/proc/notify_role(role, message)
 	if(role == COMMAND_TABLET_CAPTAIN)
-		var/datum/record/crew/captain = captain_record?.resolve() || find_member(captain_mind?.resolve() || acting_mind?.resolve())
+		var/datum/record/crew/captain = captain_record?.resolve() || find_member(captain_mind?.resolve())
+		if(!captain && is_acting_captain(acting_record?.resolve()))
+			captain = acting_record.resolve()
 		if(captain)
 			notify_member(captain, message)
 		return

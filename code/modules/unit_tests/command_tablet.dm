@@ -192,3 +192,96 @@
 	TEST_ASSERT_NULL(service.act_order("review_order", head, service.get_role(head), decision, null), "The head can reject a request with an explanation.")
 	TEST_ASSERT_EQUAL(rejected.status, "rejected", "A rejected request must never enter procurement.")
 	TEST_ASSERT_EQUAL(length(service.order_data(cargo, ACCOUNT_CAR, list())), 1, "Cargo must not see rejected requests from other departments.")
+
+/datum/unit_test/command_tablet_acting_access
+	var/list/original_overmap
+	var/datum/command_tablet_service/original_service
+	var/original_assigned_captain
+
+/datum/unit_test/command_tablet_acting_access/Destroy()
+	if(original_service)
+		GLOB.command_tablets = original_service
+		SSmapping.current_map.overmap = original_overmap
+		SSjob.assigned_captain = original_assigned_captain
+	return ..()
+
+/datum/unit_test/command_tablet_acting_access/Run()
+	original_overmap = SSmapping.current_map.overmap
+	original_service = GLOB.command_tablets
+	original_assigned_captain = SSjob.assigned_captain
+	SSmapping.current_map.overmap = list("station_id" = "command-tablet-test")
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	GLOB.command_tablets = service
+	var/mob/living/carbon/human/consistent/employee = allocate(/mob/living/carbon/human/consistent)
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = employee
+	employee.mind = mind
+	var/datum/job/job = SSjob.get_job_type(/datum/job/assistant)
+	mind.assigned_role = job
+	var/datum/bank_account/personal = allocate(/datum/bank_account, employee.real_name, job)
+	employee.account_id = personal.account_id
+	var/obj/item/card/id/advanced/card = allocate(/obj/item/card/id/advanced)
+	card.registered_name = employee.real_name
+	card.set_account(personal)
+	employee.put_in_active_hand(card)
+	GLOB.manifest.inject(employee, initial_join = TRUE)
+	var/datum/record/crew/member = service.find_member(mind)
+	TEST_ASSERT_NOTNULL(member, "The operator needs a manifest record.")
+	allocated += member
+	var/datum/record/locked/identity = locate(member.lock_ref) in GLOB.manifest.locked
+	allocated += identity
+
+	SSjob.promote_to_captain(employee, acting_captain = TRUE)
+	TEST_ASSERT_NULL(service.get_role(member), "The legacy acting captain appointment must not grant tablet permissions.")
+
+	var/list/station_levels = SSmapping.levels_by_trait(ZTRAIT_STATION)
+	TEST_ASSERT(length(station_levels), "Recovery codes require the station's spare ID safe.")
+	var/obj/structure/secure_safe/caps_spare/safe = allocate(/obj/structure/secure_safe/caps_spare, locate(16, 16, station_levels[1]))
+	safe.PopulateContents()
+	TEST_ASSERT(locate(/obj/item/card/id/advanced/gold/captains_spare) in safe.contents, "The safe must still contain the spare ID.")
+	var/obj/item/paper/command_tablet_acting_code/note = locate() in safe.contents
+	TEST_ASSERT_NOTNULL(note, "The safe must contain the tablet code separately from the lock combination.")
+	TEST_ASSERT(service.can_use_acting_code(), "The safe must issue a valid code while no regular captain has arrived.")
+	var/code = service.acting_code
+	TEST_ASSERT(findtext(note.get_raw_text(), code), "The paper must show the exact code accepted by the tablet.")
+	var/obj/machinery/ntnet_relay/relay = allocate(/obj/machinery/ntnet_relay)
+	relay.set_is_operational(TRUE)
+	var/obj/item/command_tablet/tablet = allocate(/obj/item/command_tablet)
+	var/datum/command_tablet_session/session = tablet.session
+	TEST_ASSERT_NOTNULL(session.login(employee, null, code), "A PDA must not accept the acting captain code.")
+	card.set_account(null)
+	TEST_ASSERT_NOTNULL(session.login(employee, tablet, code), "A correct code is insufficient without matching personal credentials.")
+	card.set_account(personal)
+	TEST_ASSERT_NOTNULL(session.login(employee, tablet, "invalid-code"), "An invalid code must be refused.")
+	TEST_ASSERT_NOTNULL(session.login(employee, tablet, code), "The cooldown must survive another login attempt.")
+	TEST_ASSERT(service.can_use_acting_code(), "Failed attempts must leave the one-time code available.")
+	service.acting_code_retry.Cut()
+	TEST_ASSERT_NULL(session.login(employee, tablet, uppertext(code)), "A verified employee can redeem the code from the safe.")
+	TEST_ASSERT_EQUAL(service.get_role(member), "captain", "The acting account must receive captain-level tablet permissions.")
+	var/list/acting_data = session.get_data(employee, tablet)
+	TEST_ASSERT_EQUAL(acting_data["roleLabel"], "ИО капитана", "The tablet must distinguish the acting officer from the regular captain.")
+	var/datum/bank_account/other_account = allocate(/datum/bank_account, employee.real_name, job)
+	employee.account_id = other_account.account_id
+	card.set_account(other_account)
+	TEST_ASSERT_NULL(service.get_role(member), "A replacement account must not inherit the temporary permissions.")
+	employee.account_id = personal.account_id
+	card.set_account(personal)
+	TEST_ASSERT(!service.can_use_acting_code(), "The code must become unavailable after redemption.")
+	var/obj/item/command_tablet/other_tablet = allocate(/obj/item/command_tablet)
+	TEST_ASSERT_NOTNULL(other_tablet.session.login(employee, other_tablet, code), "An old code cannot be redeemed on another tablet.")
+	TEST_ASSERT_NULL(other_tablet.session.login(employee, other_tablet), "The same personal account can reopen its acting role without another code.")
+
+	var/mob/living/carbon/human/consistent/captain = allocate(/mob/living/carbon/human/consistent)
+	var/datum/mind/captain_mind = allocate(/datum/mind)
+	captain_mind.current = captain
+	captain.mind = captain_mind
+	captain_mind.assigned_role = SSjob.get_job_type(/datum/job/captain)
+	service.register_captain(captain)
+	GLOB.manifest.inject(captain, initial_join = TRUE)
+	var/datum/record/crew/captain_member = service.find_member(captain_mind)
+	TEST_ASSERT_NOTNULL(captain_member, "The regular captain must join the manifest.")
+	allocated += captain_member
+	var/datum/record/locked/captain_identity = locate(captain_member.lock_ref) in GLOB.manifest.locked
+	allocated += captain_identity
+	TEST_ASSERT_EQUAL(service.get_role(captain_member), "captain", "The regular captain takes over even when entered in the manifest after registration.")
+	TEST_ASSERT_NULL(other_tablet.session.active_record(employee, other_tablet), "The acting captain's open session must lose access on captain arrival.")

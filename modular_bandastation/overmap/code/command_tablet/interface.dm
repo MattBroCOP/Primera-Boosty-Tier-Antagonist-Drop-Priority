@@ -142,7 +142,7 @@
 		return null
 	return record
 
-/datum/command_tablet_session/proc/login(mob/living/carbon/human/user, obj/item/command_tablet/tablet)
+/datum/command_tablet_session/proc/login(mob/living/carbon/human/user, obj/item/command_tablet/tablet, acting_code)
 	logout()
 	if(!istype(user) || !GLOB.command_tablets.enabled())
 		return "Служебное приложение недоступно."
@@ -153,6 +153,12 @@
 	var/obj/item/card/id/card = user.get_idcard(TRUE)
 	if(!record || !service.can_identify(user, card, record))
 		return "Предъявите свою ID, зарегистрированную в манифесте."
+	if(!isnull(acting_code))
+		if(!tablet)
+			return "Для активации кода нужен командный планшет."
+		var/error = service.redeem_acting_code(record, acting_code)
+		if(error)
+			return error
 	var/role = tablet ? service.get_role(record) : null
 	if(tablet && !role)
 		return "Для входа требуется назначение капитана."
@@ -169,7 +175,7 @@
 		logout()
 		return TRUE
 	if(action == "sign_in")
-		notice = login(user, tablet)
+		notice = login(user, tablet, params["actingCode"])
 		notice_kind = notice ? "bad" : null
 		return TRUE
 
@@ -239,9 +245,10 @@
 		"pda" = !tablet,
 		"frozen" = tablet?.frozen || FALSE,
 		"authenticated" = !!member,
+		"canUseActingCode" = !!(tablet && !member && service.can_use_acting_code()),
 		"memberId" = member ? REF(member) : null,
 		"role" = role,
-		"roleLabel" = service.role_names[role] || "Сотрудник",
+		"roleLabel" = admin && service.is_acting_captain(member) ? "ИО капитана" : (service.role_names[role] || "Сотрудник"),
 		"canWrite" = can_write,
 		"canAdmin" = admin,
 		"canCargo" = role == ACCOUNT_CAR,

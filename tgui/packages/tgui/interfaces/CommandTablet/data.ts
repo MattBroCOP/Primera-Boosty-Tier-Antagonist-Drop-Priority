@@ -109,6 +109,7 @@ export type CommandData = {
   portable: BooleanLike;
   frozen: BooleanLike;
   authenticated: BooleanLike;
+  canUseActingCode?: BooleanLike;
   role?: string;
   roleLabel?: string;
   canWrite: BooleanLike;
