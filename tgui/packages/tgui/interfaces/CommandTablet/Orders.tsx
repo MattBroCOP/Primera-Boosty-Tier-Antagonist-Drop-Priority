@@ -12,6 +12,7 @@ import { useBackend } from '../../backend';
 import {
   type CommandData,
   type Entry,
+  isOrderDecision,
   type Order,
   orderStates,
   wholeNumber,
@@ -23,6 +24,12 @@ const orderFilters = [
   { id: 'decision', name: 'Требуют решения' },
   ...Object.entries(orderStates).map(([id, [name]]) => ({ id, name })),
 ];
+const cargoOrderFilters = [
+  ...orderFilters.slice(0, 2),
+  { id: 'to_buy', name: 'К закупке' },
+  { id: 'to_deliver', name: 'К доставке' },
+  ...orderFilters.slice(2),
+];
 
 export function Orders(props: {
   reference?: string;
@@ -30,31 +37,40 @@ export function Orders(props: {
   openHistory?: (reference: string) => void;
 }) {
   const { data } = useBackend<CommandData>();
-  const { orders = [], budgets = [] } = data;
+  const { orders = [], budgets = [], pda, requestDepartments } = data;
+  const cargoView = !!(data.canCargo || data.cargoLogistics);
   const [filter, setFilter] = useState(props.decisionOnly ? 'decision' : '');
   const [selected, setSelected] = useState(props.reference ?? '');
   const [creating, setCreating] = useState(false);
   const sources = useMemo(
-    () => budgets.filter((budget) => budget.canSpend),
-    [budgets],
+    () =>
+      pda
+        ? (requestDepartments ?? [])
+        : budgets.filter((budget) => budget.canSpend),
+    [pda, requestDepartments, budgets],
   );
   const visible = useMemo(
     () =>
-      orders.filter(
-        (order) =>
-          !filter ||
-          (filter === 'decision'
-            ? order.canApprove ||
-              (order.status === 'submitted' && order.canPropose)
-            : order.status === filter),
-      ),
+      orders.filter((order) => {
+        switch (filter) {
+          case 'decision':
+            return isOrderDecision(order);
+          case 'to_buy':
+            return order.status === 'approved' && order.purchased < order.count;
+          case 'to_deliver':
+            return order.purchased > order.delivered;
+          default:
+            return !filter || order.status === filter;
+        }
+      }),
     [orders, filter],
   );
   const order = orders.find((order) => order.id === selected);
-  const canCreate = !!data.canWrite && !data.adjunct && sources.length > 0;
+  const canCreate =
+    !!(pda || data.canWrite) && !data.adjunct && sources.length > 0;
 
   if (creating && canCreate) {
-    return <OrderForm close={() => setCreating(false)} />;
+    return <OrderForm sources={sources} close={() => setCreating(false)} />;
   }
   if (order) {
     return (
@@ -70,10 +86,10 @@ export function Orders(props: {
   return (
     <Section
       title={
-        data.pda
-          ? 'Мой груз'
-          : data.canCargo
-            ? 'Очередь снабжения'
+        cargoView
+          ? 'Очередь снабжения'
+          : pda
+            ? 'Мои заявки и грузы'
             : 'Ведомственные закупки'
       }
       buttons={
@@ -86,7 +102,7 @@ export function Orders(props: {
     >
       <Box mb={1} width={18} maxWidth="100%">
         <EntrySelect
-          options={orderFilters}
+          options={cargoView ? cargoOrderFilters : orderFilters}
           value={filter}
           onChange={setFilter}
           placeholder="Все состояния"
@@ -108,8 +124,9 @@ export function Orders(props: {
                     {row.title}
                   </Box>
                   <Box color="label">
-                    {row.department} · {row.count} ед.
+                    №{row.id} · {row.department} · {row.count} ед.
                   </Box>
+                  {cargoView && <CargoRoute order={row} />}
                 </Stack.Item>
                 <Stack.Item>
                   <Status value={row.status} states={orderStates} />
@@ -132,13 +149,32 @@ export function Orders(props: {
   );
 }
 
-function OrderForm(props: { close: () => void }) {
-  const { act, data } = useBackend<CommandData>();
-  const { budgets = [], crew = [] } = data;
-  const sources = useMemo(
-    () => budgets.filter((budget) => budget.canSpend),
-    [budgets],
+function CargoRoute({ order }: { order: Order }) {
+  const toBuy = order.count - order.purchased;
+  return (
+    <Box mt={0.5} style={{ overflowWrap: 'anywhere' }}>
+      {order.status === 'approved' && !!order.hub && toBuy > 0 && (
+        <Box>
+          Закупить {toBuy} шт. · {order.pack} · {order.hub}
+        </Box>
+      )}
+      {order.pickups?.map((pickup) => (
+        <Box key={pickup.id}>
+          Забрать {pickup.remaining} шт. · {pickup.pack} · {pickup.hub}
+        </Box>
+      ))}
+      <Box color="label">
+        Выдача · {order.destination}
+        {order.recipientName && ` · ${order.recipientName}`}
+      </Box>
+    </Box>
   );
+}
+
+function OrderForm(props: { sources: Entry[]; close: () => void }) {
+  const { act, data } = useBackend<CommandData>();
+  const { crew = [], pda } = data;
+  const { sources } = props;
   const [department, setDepartment] = useState(sources[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [count, setCount] = useState('1');
@@ -201,7 +237,7 @@ function OrderForm(props: { close: () => void }) {
             placeholder="Для какой работы нужен груз"
           />
         </LabeledList.Item>
-        {crew.length > 0 && (
+        {!pda && crew.length > 0 && (
           <LabeledList.Item label="Получатель">
             <EntrySelect
               options={[
@@ -237,7 +273,7 @@ function OrderForm(props: { close: () => void }) {
             props.close();
           }}
         >
-          Отправить в снабжение
+          {pda ? 'Отправить главе отдела' : 'Отправить в снабжение'}
         </Button>
       </Box>
     </Section>
@@ -254,13 +290,22 @@ function OrderDetail(props: {
   const [proposing, setProposing] = useState(false);
   const [comment, setComment] = useState('');
   const [count, setCount] = useState('1');
+  const [pickupId, setPickupId] = useState('');
+  const pickups = order.pickups ?? [];
+  const pickup =
+    pickups.length === 1
+      ? pickups[0]
+      : pickups.find((entry) => entry.id === pickupId);
   const editable = !data.adjunct;
   const offer = editable && order.canPropose;
+  const reviewable = editable && order.canReview;
   const approvable = editable && order.canApprove;
   const cancelable = editable && order.canCancel;
   const dispatchable = editable && order.canDispatch;
   const receivable = editable && order.canReceive;
-  const deliverable = order.purchased - order.delivered;
+  const deliverable = pickups.length
+    ? (pickup?.remaining ?? 0)
+    : order.purchased - order.delivered;
   const acceptable = order.delivered - order.received;
   const quantity = wholeNumber(count);
   const available = data.budgets?.find(
@@ -297,6 +342,11 @@ function OrderDetail(props: {
             <LabeledList.Item label="Отдел">
               {order.department}
             </LabeledList.Item>
+            {!!order.requesterName && (
+              <LabeledList.Item label="Заявитель">
+                {order.requesterName}
+              </LabeledList.Item>
+            )}
             <LabeledList.Item label="Место выдачи">
               {order.destination}
             </LabeledList.Item>
@@ -340,6 +390,19 @@ function OrderDetail(props: {
           </Stack>
         </Section>
       </Stack.Item>
+      {pickups.length > 0 && (
+        <Stack.Item>
+          <Section title="Забрать с выходной площадки узла">
+            <LabeledList>
+              {pickups.map((entry) => (
+                <LabeledList.Item key={entry.id} label={entry.hub}>
+                  {entry.pack} · {entry.remaining} шт.
+                </LabeledList.Item>
+              ))}
+            </LabeledList>
+          </Section>
+        </Stack.Item>
+      )}
       {!!order.hub && (
         <Stack.Item>
           <Section title="Предложение снабжения">
@@ -376,7 +439,14 @@ function OrderDetail(props: {
           </Section>
         </Stack.Item>
       )}
-      {!!(offer || approvable || cancelable || dispatchable || receivable) && (
+      {!!(
+        offer ||
+        reviewable ||
+        approvable ||
+        cancelable ||
+        dispatchable ||
+        receivable
+      ) && (
         <Stack.Item>
           <Section title="Действия по заявке">
             {offer && !proposing && (
@@ -399,6 +469,27 @@ function OrderDetail(props: {
                 На счёте недостаточно свободных средств для резерва.
               </Box>
             )}
+            {!!reviewable && (
+              <Button
+                icon="check"
+                onClick={() =>
+                  act('review_order', { id: order.id, approve: true })
+                }
+              >
+                Согласовать и отправить в карго
+              </Button>
+            )}
+            {!!dispatchable && pickups.length > 1 && (
+              <EntrySelect
+                options={pickups.map((entry) => ({
+                  id: entry.id,
+                  name: `${entry.hub} · ${entry.pack} · ${entry.remaining} шт.`,
+                }))}
+                value={pickupId}
+                onChange={setPickupId}
+                placeholder="Выберите доставленную партию"
+              />
+            )}
             {!!(dispatchable || receivable) && (
               <Box mt={1}>
                 <Box inline mr={1} color="label">
@@ -411,7 +502,12 @@ function OrderDetail(props: {
                     ml={1}
                     disabled={!quantity || quantity > deliverable}
                     onClick={() =>
-                      act('dispatch_order', { id: order.id, count: quantity })
+                      act('dispatch_order', {
+                        id: order.id,
+                        count: quantity,
+                        pickup: pickup?.id,
+                        expectedRevision: pickup?.revision,
+                      })
                     }
                   >
                     Отметить доставку
@@ -431,7 +527,7 @@ function OrderDetail(props: {
                 )}
               </Box>
             )}
-            {!!(cancelable || approvable) && (
+            {!!(cancelable || approvable || reviewable) && (
               <Box mt={1}>
                 <Input
                   width={20}
@@ -439,8 +535,30 @@ function OrderDetail(props: {
                   maxLength={400}
                   value={comment}
                   onChange={setComment}
-                  placeholder="Причина пересмотра или отмены"
+                  placeholder={
+                    reviewable
+                      ? 'Причина отказа'
+                      : 'Причина пересмотра или отмены'
+                  }
                 />
+                {!!reviewable && (
+                  <Button.Confirm
+                    icon="xmark"
+                    ml={1}
+                    color="bad"
+                    disabled={!comment.trim()}
+                    confirmContent="Подтвердить отказ"
+                    onClick={() =>
+                      act('review_order', {
+                        id: order.id,
+                        approve: false,
+                        comment: comment.trim(),
+                      })
+                    }
+                  >
+                    Отклонить заявку
+                  </Button.Confirm>
+                )}
                 {!!approvable && (
                   <Button
                     icon="rotate-left"

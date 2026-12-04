@@ -83,6 +83,16 @@
 	TEST_ASSERT_EQUAL(core.stock[pack_type], 1, "A replay must leave the remaining stock untouched.")
 	TEST_ASSERT(core.buy("[pack_type]", operator, list(), terminal, order_id = order.id, order_token = order.purchase_token()), "A fresh confirmation must still buy the second box.")
 	TEST_ASSERT_EQUAL(engineering.account_balance, 0, "Both successful issuances must be charged exactly once.")
+	var/list/pickup = order.pickups["[order.offer_revision]"]
+	TEST_ASSERT_EQUAL(pickup?["remaining"], 2, "Both crates must be listed under their issuing hub and offer.")
+	TEST_ASSERT_EQUAL(pickup["hub"], core.name, "The pickup must point to the hub that issued the crates.")
+	var/list/dispatch = list("id" = order.id, "count" = 1, "pickup" = pickup["id"], "expectedRevision" = pickup["revision"])
+	TEST_ASSERT_NULL(service.act_order("dispatch_order", operator_record, ACCOUNT_CAR, dispatch, operator), "Cargo can record delivery from the issued batch.")
+	TEST_ASSERT_NOTNULL(service.act_order("dispatch_order", operator_record, ACCOUNT_CAR, dispatch, operator), "Replaying the delivery must not remove another crate from the pickup list.")
+	TEST_ASSERT_EQUAL(pickup["remaining"], 1, "The unshipped crate remains listed at the pickup hub.")
+	dispatch["expectedRevision"] = pickup["revision"]
+	TEST_ASSERT_NULL(service.act_order("dispatch_order", operator_record, ACCOUNT_CAR, dispatch, operator), "Cargo can deliver the last crate with fresh batch data.")
+	TEST_ASSERT(!length(order.pickups) && order.status == "ready", "A fully delivered batch must be removed from pickup and ready for handover.")
 
 /datum/unit_test/trade_hub/command_tablet_purchase_replay/Destroy()
 	if(original_service)
@@ -133,3 +143,52 @@
 	params["pack"] = "[private_pack]"
 	TEST_ASSERT_NULL(service.propose_order(order, member, params, operator), "The newly unlocked offer must be eligible for a quote.")
 	TEST_ASSERT_EQUAL(order.pack_type, private_pack, "The quote must use the chosen pack.")
+
+/datum/unit_test/command_tablet_employee_order/Run()
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	var/mob/living/carbon/human/consistent/employee = allocate(/mob/living/carbon/human/consistent)
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = employee
+	employee.mind = mind
+	var/datum/job/job = SSjob.get_job_type(/datum/job/station_engineer)
+	mind.assigned_role = job
+	var/datum/bank_account/personal = allocate(/datum/bank_account, employee.real_name, job)
+	employee.account_id = personal.account_id
+	GLOB.manifest.inject(employee, initial_join = TRUE)
+	var/datum/record/crew/member = service.find_member(mind)
+	TEST_ASSERT_NOTNULL(member, "The employee needs a manifest record.")
+	allocated += member
+	var/datum/record/locked/identity = locate(member.lock_ref) in GLOB.manifest.locked
+	allocated += identity
+	var/datum/record/crew/head = allocate(/datum/record/crew)
+	var/datum/record/crew/cargo = allocate(/datum/record/crew)
+	service.assignments[REF(head)] = ACCOUNT_ENG
+	service.assignments[REF(cargo)] = ACCOUNT_CAR
+	var/datum/bank_account/department/account = SSeconomy.get_dep_account(ACCOUNT_ENG)
+	var/initial_reserve = account.command_tablet_reserved
+	var/list/params = list("department" = ACCOUNT_ENG, "title" = "Tools", "count" = 2, "destination" = "Engineering storage")
+	params["department"] = ACCOUNT_MED
+	TEST_ASSERT_NOTNULL(service.create_order(member, null, params), "An employee must not request supplies from another department.")
+	params["department"] = ACCOUNT_ENG
+	params["recipient"] = REF(cargo)
+	TEST_ASSERT_NULL(service.create_order(member, null, params), "An employee must be able to request supplies from their own department.")
+	var/datum/command_tablet_order/order = service.orders[service.orders[1]]
+	TEST_ASSERT_EQUAL(order.status, "department_review", "Employee orders must await their head's decision.")
+	TEST_ASSERT_EQUAL(order.recipient_ref, REF(member), "An employee cannot nominate another recipient.")
+	TEST_ASSERT_EQUAL(length(service.order_data(cargo, ACCOUNT_CAR, list())), 0, "Cargo must not see an Engineering request before it has been approved.")
+	TEST_ASSERT_EQUAL(length(service.order_data(cargo, null, list(), cargo_logistics = TRUE)), 0, "Cargo's logistics view must also hide pending requests.")
+	var/list/decision = list("id" = order.id, "approve" = TRUE)
+	TEST_ASSERT_NOTNULL(service.act_order("review_order", cargo, service.get_role(cargo), decision, null), "Cargo must not approve requests on an Engineering account.")
+	TEST_ASSERT_NOTNULL(service.act_order("propose_order", cargo, service.get_role(cargo), decision, null), "A direct quote action cannot skip departmental review.")
+	TEST_ASSERT_NULL(service.act_order("review_order", head, service.get_role(head), decision, null), "The department's appointed head can forward the request to Cargo.")
+	TEST_ASSERT_EQUAL(order.status, "submitted", "Departmental approval must send the order to the quote stage.")
+	TEST_ASSERT_EQUAL(account.command_tablet_reserved, initial_reserve, "The initial approval must leave the budget unreserved until there is an agreed quote.")
+	TEST_ASSERT_EQUAL(length(service.order_data(cargo, ACCOUNT_CAR, list())), 1, "Cargo must see the forwarded request.")
+	TEST_ASSERT_EQUAL(length(service.order_data(cargo, null, list(), cargo_logistics = TRUE)), 1, "Cargo staff can see the approved request in their logistics view.")
+
+	TEST_ASSERT_NULL(service.create_order(member, null, params), "A second valid request must await a separate review.")
+	var/datum/command_tablet_order/rejected = service.orders[service.orders[2]]
+	decision = list("id" = rejected.id, "approve" = FALSE, "comment" = "Already in stock")
+	TEST_ASSERT_NULL(service.act_order("review_order", head, service.get_role(head), decision, null), "The head can reject a request with an explanation.")
+	TEST_ASSERT_EQUAL(rejected.status, "rejected", "A rejected request must never enter procurement.")
+	TEST_ASSERT_EQUAL(length(service.order_data(cargo, ACCOUNT_CAR, list())), 1, "Cargo must not see rejected requests from other departments.")

@@ -8,6 +8,8 @@
 	var/received = 0
 	var/department_id
 	var/destination
+	var/requester_ref
+	var/requester_name
 	var/recipient_ref
 	var/recipient_name
 	var/reason
@@ -20,6 +22,9 @@
 	var/reserved = 0
 	var/expiry_timer
 	var/offer_revision = 0
+	/// Undelivered crates grouped by the offer under which they were bought.
+	var/list/pickups = list()
+	var/pickup_revision = 0
 	var/list/history = list()
 
 /datum/command_tablet_order/Destroy()
@@ -52,12 +57,13 @@
 	))
 
 /datum/command_tablet_service/proc/create_order(datum/record/crew/member, role, list/params)
+	var/employee_request = !role
 	var/department = params["department"] || (role == COMMAND_TABLET_CAPTAIN ? ACCOUNT_COM : role)
 	var/title = command_tablet_text(params["title"], 120)
 	var/count = command_tablet_number(params["count"])
 	var/destination = command_tablet_text(params["destination"], 120)
-	if(!istext(department) || !can_spend(role, department))
-		return "Выберите управляемый бюджет."
+	if(!istext(department) || (employee_request ? !can_request_order(member, department) : !can_spend(role, department)))
+		return employee_request ? "Выберите бюджет своего отдела." : "Выберите управляемый бюджет."
 	if(!count || count > 100 || !length(title) || !length(destination))
 		return "Укажите товар, место выдачи и количество от 1 до 100."
 	var/datum/command_tablet_order/order = new
@@ -66,15 +72,34 @@
 	order.department_id = department
 	order.count = count
 	order.destination = destination
-	var/datum/record/crew/recipient = crew_member(params["recipient"])
-	if(recipient && allows_employee(role, recipient))
+	var/datum/record/crew/recipient = employee_request ? member : crew_member(params["recipient"])
+	if(recipient && (employee_request || allows_employee(role, recipient)))
 		order.recipient_ref = REF(recipient)
 		order.recipient_name = recipient.name
 	order.reason = command_tablet_text(params["reason"], 400)
 	orders[order.id] = order
+	if(employee_request)
+		order.requester_ref = REF(member)
+		order.requester_name = member.name
+		order.status = "department_review"
+		order.append_event("Запрошено согласование отдела", member.name, order.reason)
+		notify_role(department_role(department), "Заявка на согласование от [member.name]: [title], [count] шт.")
+		return null
 	order.append_event("Заявка отправлена", member.name, order.reason)
 	notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [title], [count] шт.")
 	return null
+
+/datum/command_tablet_service/proc/can_request_order(datum/record/crew/member, department_id)
+	if(!istext(department_id) || !(department_id in SSeconomy.department_accounts))
+		return FALSE
+	if(department_id == ACCOUNT_CIV)
+		var/datum/bank_account/account = member_account(member)
+		if(account?.account_job?.paycheck_department != ACCOUNT_CIV)
+			return FALSE
+	return allows_employee(department_role(department_id), member)
+
+/datum/command_tablet_order/proc/can_review(datum/record/crew/member, manages_budget)
+	return status == "department_review" && manages_budget && requester_ref != REF(member)
 
 /datum/command_tablet_service/proc/act_order(action, datum/record/crew/member, role, list/params, mob/user)
 	var/order_id = params["id"]
@@ -88,6 +113,20 @@
 	var/comment = command_tablet_text(params["comment"], 400)
 	var/datum/bank_account/department/account = SSeconomy.get_dep_account(order.department_id)
 	switch(action)
+		if("review_order")
+			var/approve = params["approve"]
+			if(!order.can_review(member, manages_budget) || !isnum(approve) || !(approve in list(TRUE, FALSE)))
+				return "Рассмотрение заявки недоступно."
+			if(!approve && !length(comment))
+				return "Укажите причину отказа."
+			order.status = approve ? "submitted" : "rejected"
+			var/event = approve ? "Глава согласовал заявку" : "Глава отклонил заявку"
+			order.append_event(event, member.name, comment)
+			var/datum/record/crew/requester = crew_member(order.requester_ref)
+			if(requester)
+				notify_member(requester, approve ? "Заявка №[order.id] передана в снабжение." : "Заявка №[order.id] отклонена. [comment]")
+			if(approve)
+				notify_role(ACCOUNT_CAR, "Новая заявка снабжения: [order.title], [order.count] шт.")
 		if("propose_order")
 			if(!is_cargo || !(order.status in list("submitted", "proposed", "approved")) || order.purchased >= order.count)
 				return "Согласование недоступно."
@@ -118,10 +157,21 @@
 			var/count = command_tablet_number(params["count"])
 			if(!is_cargo || !count || count > order.purchased - order.delivered)
 				return "Укажите количество закупленного груза."
+			var/source = ""
+			if(length(order.pickups))
+				var/pickup_id = params["pickup"]
+				var/list/pickup = istext(pickup_id) ? order.pickups[pickup_id] : null
+				if(!pickup || count > pickup["remaining"] || params["expectedRevision"] != pickup["revision"])
+					return "Партия изменилась. Уточните узел и количество доставленного груза."
+				pickup["remaining"] -= count
+				pickup["revision"] = ++order.pickup_revision
+				source = " · [pickup["hub"]]"
+				if(!pickup["remaining"])
+					order.pickups -= pickup_id
 			order.delivered += count
 			if(order.delivered == order.count)
 				order.status = "ready"
-			order.append_event("Доставлен груз", member.name, "[count] шт. · [order.destination]")
+			order.append_event("Доставлен груз", member.name, "[count] шт.[source] · [order.destination]")
 			notify_role(department_role(order.department_id), "Груз заявки №[order.id] готов к выдаче: [count] шт. · [order.destination].")
 			var/datum/record/crew/recipient = crew_member(order.recipient_ref)
 			if(recipient)
@@ -196,6 +246,8 @@
 				"token" = order.purchase_token(),
 				"remaining" = order.count - order.purchased,
 				"department" = SSeconomy.department_accounts[order.department_id],
+				"destination" = order.destination,
+				"recipientName" = order.recipient_name,
 			))
 	return available_orders
 
@@ -230,6 +282,13 @@
 		account.command_tablet_release(unit_price - price)
 	reserved -= unit_price
 	purchased++
+	var/pickup_id = "[offer_revision]"
+	var/list/pickup = pickups[pickup_id]
+	if(!pickup)
+		pickup = list("id" = pickup_id, "hub" = core.name, "pack" = pack_name, "remaining" = 0)
+		pickups[pickup_id] = pickup
+	pickup["remaining"]++
+	pickup["revision"] = ++pickup_revision
 	if(purchased == count)
 		status = "purchased"
 		deltimer(expiry_timer)

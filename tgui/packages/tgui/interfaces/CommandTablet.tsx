@@ -89,7 +89,11 @@ function Workspace() {
   const [view, setView] = useState<View>({ page: 'finance' });
   const employee = !!data.pda;
   const readOnly = !!data.adjunct;
-  const personalOrders = employee && !!data.orders?.length;
+  const personalOrders =
+    employee &&
+    (!!data.orders?.length ||
+      !!data.requestDepartments?.length ||
+      !!data.cargoLogistics);
   const page = employee
     ? personalOrders && view.page === 'orders'
       ? 'orders'
@@ -137,7 +141,11 @@ function Workspace() {
                 selected={page === key}
                 onClick={() => setView({ page: key })}
               >
-                {employee && key === 'orders' ? 'Мой груз' : pages[key].label}
+                {employee && key === 'orders'
+                  ? data.cargoLogistics
+                    ? 'Снабжение'
+                    : 'Мои заявки'
+                  : pages[key].label}
               </Tabs.Tab>
             ))}
           </Tabs>

@@ -78,7 +78,7 @@
 /datum/computer_file/program/command_tasks
 	filename = "command_tasks"
 	filedesc = "Поручения"
-	extended_desc = "Личные служебные поручения."
+	extended_desc = "Личные служебные поручения и заявки на снабжение."
 	program_flags = PROGRAM_REQUIRES_NTNET
 	program_icon = FA_ICON_CLIPBOARD_LIST
 	tgui_id = "CommandTablet"
@@ -188,6 +188,8 @@
 		error = service.update_task(member, role, params)
 	else if(action == "receive_order")
 		error = service.act_order(action, member, role, params, user)
+	else if(!tablet && action == "create_order")
+		error = service.create_order(member, null, params)
 	else if(tablet && role && role != COMMAND_TABLET_ADJUTANT)
 		switch(action)
 			if("grant", "revoke")
@@ -203,7 +205,7 @@
 				error = service.transfer(member, role, params, action == "bonus")
 			if("create_order")
 				error = service.create_order(member, role, params)
-			if("propose_order", "approve_order", "return_order", "cancel_order", "dispatch_order")
+			if("review_order", "propose_order", "approve_order", "return_order", "cancel_order", "dispatch_order")
 				error = service.act_order(action, member, role, params, user)
 			else
 				error = "Неизвестное действие."
@@ -260,7 +262,15 @@
 
 	data["tasks"] = service.task_data(member, role)
 	var/list/history = data["history"]
-	data["orders"] = service.order_data(member, role, history)
+	var/cargo_logistics = !tablet && service.allows_employee(ACCOUNT_CAR, member)
+	data["cargoLogistics"] = cargo_logistics
+	data["orders"] = service.order_data(member, role, history, cargo_logistics)
+	if(!tablet)
+		var/list/request_departments = list()
+		for(var/department_id in SSeconomy.department_accounts)
+			if(service.can_request_order(member, department_id))
+				request_departments += list(list("id" = department_id, "name" = SSeconomy.department_accounts[department_id]))
+		data["requestDepartments"] = request_departments
 	if(!role)
 		return data
 	for(var/datum/bank_account/department/account as anything in SSeconomy.departmental_accounts)
@@ -340,17 +350,25 @@
 		))
 	return result
 
-/datum/command_tablet_service/proc/order_data(datum/record/crew/member, role, list/history)
+/datum/command_tablet_service/proc/order_data(datum/record/crew/member, role, list/history, cargo_logistics = FALSE)
 	var/list/result = list()
 	for(var/order_id in orders)
 		var/datum/command_tablet_order/order = orders[order_id]
 		var/manages_budget = can_spend(role, order.department_id)
 		var/is_cargo = role == ACCOUNT_CAR
 		var/is_recipient = order.recipient_ref == REF(member)
-		if(!manages_budget && !is_cargo && !is_recipient && !(role in list(COMMAND_TABLET_CAPTAIN, COMMAND_TABLET_ADJUTANT)))
+		var/is_requester = order.requester_ref == REF(member)
+		var/participant = manages_budget || is_recipient || is_requester || (role in list(COMMAND_TABLET_CAPTAIN, COMMAND_TABLET_ADJUTANT))
+		var/cargo_queue = (is_cargo || cargo_logistics) && !(order.status in list("department_review", "rejected"))
+		if(!participant && !cargo_queue)
 			continue
 		var/obj/machinery/trade_hub_core/hub = order.hub_ref?.resolve()
 		var/can_quote = (order.status in list("submitted", "proposed", "approved")) && order.purchased < order.count
+		var/can_view_terms = participant || is_cargo
+		var/list/pickups = list()
+		if(is_cargo || cargo_logistics)
+			for(var/pickup_id in order.pickups)
+				pickups += list(order.pickups[pickup_id])
 		if(role)
 			history += order.history
 		result += list(list(
@@ -366,12 +384,15 @@
 			"destination" = order.destination,
 			"recipient" = order.recipient_ref,
 			"recipientName" = order.recipient_name,
-			"reason" = order.reason,
+			"requesterName" = order.requester_name,
+			"reason" = can_view_terms ? order.reason : null,
 			"hub" = hub?.name,
 			"pack" = order.pack_name,
-			"unitPrice" = order.unit_price,
-			"total" = order.unit_price * (order.count - order.purchased),
+			"unitPrice" = can_view_terms ? order.unit_price : null,
+			"total" = can_view_terms ? order.unit_price * (order.count - order.purchased) : null,
 			"expires" = order.expires ? round_timestamp("hh:mm", order.expires - SSticker.round_start_time) : null,
+			"pickups" = pickups,
+			"canReview" = order.can_review(member, manages_budget),
 			"canPropose" = is_cargo && can_quote,
 			"canApprove" = manages_budget && order.status == "proposed" && order.expires > world.time,
 			"canCancel" = (is_cargo || manages_budget) && can_quote,

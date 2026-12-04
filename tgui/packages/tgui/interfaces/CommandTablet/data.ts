@@ -56,18 +56,37 @@ export type Order = {
   departmentId: string;
   destination: string;
   recipientName?: string;
+  requesterName?: string;
   reason?: string;
   hub?: string;
   pack?: string;
   unitPrice?: number;
   total?: number;
   expires?: string;
+  pickups?: OrderPickup[];
+  canReview?: BooleanLike;
   canPropose: BooleanLike;
   canApprove: BooleanLike;
   canCancel: BooleanLike;
   canDispatch: BooleanLike;
   canReceive: BooleanLike;
 };
+
+export type OrderPickup = {
+  id: string;
+  hub: string;
+  pack: string;
+  remaining: number;
+  revision: number;
+};
+
+export function isOrderDecision(order: Order) {
+  return (
+    order.canReview ||
+    order.canApprove ||
+    (order.status === 'submitted' && order.canPropose)
+  );
+}
 
 export type HistoryEntry = {
   id?: string;
@@ -95,11 +114,13 @@ export type CommandData = {
   canWrite: BooleanLike;
   canAdmin: BooleanLike;
   canCargo: BooleanLike;
+  cargoLogistics?: BooleanLike;
   adjunct: BooleanLike;
   notice?: string;
   noticeKind?: 'bad' | 'good';
   budgets: Budget[];
   transferBudgets?: Entry[];
+  requestDepartments?: Entry[];
   crew: CrewMember[];
   roles: Role[];
   devices: Device[];
@@ -121,8 +142,9 @@ export const taskStates: Record<string, [string, string?]> = {
 };
 
 export const orderStates: Record<string, [string, string?]> = {
+  department_review: ['На согласовании у главы', 'average'],
   submitted: ['Отправлена', 'label'],
-  proposed: ['На согласовании', 'average'],
+  proposed: ['На согласовании цены', 'average'],
   approved: ['Согласована', 'good'],
   purchased: ['Закупается', 'primary'],
   ready: ['Готова к выдаче', 'primary'],

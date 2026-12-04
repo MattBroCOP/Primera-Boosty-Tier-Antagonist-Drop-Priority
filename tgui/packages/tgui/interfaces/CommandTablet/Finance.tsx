@@ -11,7 +11,12 @@ import {
   Table,
 } from 'tgui-core/components';
 import { useBackend } from '../../backend';
-import { type Budget, type CommandData, wholeNumber } from './data';
+import {
+  type Budget,
+  type CommandData,
+  isOrderDecision,
+  wholeNumber,
+} from './data';
 import { Credits, crewOption, EntrySelect } from './Fields';
 
 type OpenQueue = (reference?: string, decisionOnly?: boolean) => void;
@@ -41,12 +46,7 @@ export function Finance(props: {
     return [sources, totals] as const;
   }, [budgets]);
   const orderDecisions = useMemo(
-    () =>
-      orders.filter(
-        (order) =>
-          order.canApprove ||
-          (order.status === 'submitted' && order.canPropose),
-      ),
+    () => orders.filter(isOrderDecision),
     [orders],
   );
   const taskDecisions = useMemo(

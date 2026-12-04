@@ -61,6 +61,8 @@ type Data = {
     title: string;
     pack: string;
     department: string;
+    destination?: string;
+    recipientName?: string;
     remaining: number;
     goods: string | null;
     price: number | null;
@@ -898,9 +900,15 @@ function DepartmentOrders({
           <tbody key={order.id}>
             <tr>
               <th scope="row">
-                {order.title}
+                №{order.id} · {order.title}
                 <small>{order.goods}</small>
                 <small>{order.department}</small>
+                {!!order.destination && (
+                  <small>
+                    Выдача · {order.destination}
+                    {order.recipientName && ` · ${order.recipientName}`}
+                  </small>
+                )}
               </th>
               <td data-label="Остаток">{order.remaining} ящ.</td>
               <td data-label="Цена за ящик">
