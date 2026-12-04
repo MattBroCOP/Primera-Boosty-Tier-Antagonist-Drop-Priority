@@ -1,0 +1,244 @@
+#define COMMAND_TABLET_CAPTAIN "captain"
+#define COMMAND_TABLET_ADJUTANT "adjunct"
+#define COMMAND_TABLET_JUSTICE "justice"
+#define COMMAND_TABLET_REPRESENTATIVE "representative"
+
+GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
+
+/// Round-owned permissions and work. A physical tablet only holds a session.
+/datum/command_tablet_service
+	var/list/assignments = list()
+	var/datum/weakref/captain_record
+	var/datum/weakref/captain_mind
+	var/datum/weakref/acting_mind
+	var/list/tablets = list()
+	var/list/tablet_recipients = list()
+	var/list/tasks = list()
+	var/list/orders = list()
+	var/list/processed_payments = list()
+	var/list/history = list()
+	var/next_id = 0
+	var/seeded = FALSE
+
+	var/static/list/role_names = list(
+		COMMAND_TABLET_CAPTAIN = "Капитан",
+		ACCOUNT_ENG = "Старший инженер",
+		ACCOUNT_MED = "Главный врач",
+		ACCOUNT_SCI = "Научный руководитель",
+		ACCOUNT_SEC = "Глава службы безопасности",
+		ACCOUNT_SRV = "Глава персонала",
+		ACCOUNT_CAR = "Квартирмейстер",
+		ACCOUNT_EXP = "Руководитель экспедиции",
+		COMMAND_TABLET_JUSTICE = "Магистрат",
+		COMMAND_TABLET_REPRESENTATIVE = "Представитель Нанотрейзен",
+		COMMAND_TABLET_ADJUTANT = "Адъютант",
+	)
+	var/static/list/starting_roles = list(
+		/datum/job/chief_engineer = ACCOUNT_ENG,
+		/datum/job/chief_medical_officer = ACCOUNT_MED,
+		/datum/job/research_director = ACCOUNT_SCI,
+		/datum/job/head_of_security = ACCOUNT_SEC,
+		/datum/job/head_of_personnel = ACCOUNT_SRV,
+		/datum/job/quartermaster = ACCOUNT_CAR,
+		/datum/job/explorer/leader = ACCOUNT_EXP,
+		/datum/job/magistrate = COMMAND_TABLET_JUSTICE,
+		/datum/job/nanotrasen_representative = COMMAND_TABLET_REPRESENTATIVE,
+		/datum/job/bridge_assistant = COMMAND_TABLET_ADJUTANT,
+	)
+	var/static/list/staff_departments = list(
+		ACCOUNT_ENG = /datum/job_department/engineering,
+		ACCOUNT_MED = /datum/job_department/medical,
+		ACCOUNT_SCI = /datum/job_department/science,
+		ACCOUNT_SEC = /datum/job_department/security,
+		ACCOUNT_SRV = /datum/job_department/service,
+		ACCOUNT_CAR = /datum/job_department/cargo,
+		ACCOUNT_EXP = /datum/job_department/expedition,
+		COMMAND_TABLET_JUSTICE = /datum/job_department/justice,
+		COMMAND_TABLET_REPRESENTATIVE = /datum/job_department/nanotrasen_representation,
+	)
+
+/datum/command_tablet_service/Destroy()
+	QDEL_LIST_ASSOC_VAL(tasks)
+	QDEL_LIST_ASSOC_VAL(orders)
+	return ..()
+
+/datum/command_tablet_service/proc/enabled()
+	return !!SSmapping.current_map?.overmap
+
+/// This immutable record links a manifest entry to the character, including after a rename.
+/datum/command_tablet_service/proc/record_mind(datum/record/crew/record) as /datum/mind
+	if(!record?.lock_ref)
+		return null
+	var/datum/record/locked/identity = locate(record.lock_ref) in GLOB.manifest.locked
+	return identity?.mind_ref?.resolve()
+
+/datum/command_tablet_service/proc/find_member(datum/mind/mind) as /datum/record/crew
+	if(!mind)
+		return null
+	for(var/datum/record/crew/record as anything in GLOB.manifest.general)
+		if(record_mind(record) == mind)
+			return record
+	return null
+
+/datum/command_tablet_service/proc/crew_member(record_ref) as /datum/record/crew
+	if(istext(record_ref))
+		return locate(record_ref) in GLOB.manifest.general
+	return null
+
+/// The role never derives from the user-editable fields or access list of an ID card.
+/datum/command_tablet_service/proc/can_identify(mob/living/carbon/human/user, obj/item/card/id/card, datum/record/crew/record)
+	return istype(user) && card && (record in GLOB.manifest.general) && record_mind(record) == user.mind && card.registered_name == user.real_name && card.registered_account && card.registered_account == SSeconomy.bank_accounts_by_id["[user.account_id]"]
+
+/// Verify personal credentials and the current roster for purchases outside the tablet.
+/datum/command_tablet_service/proc/authenticated_role(mob/living/carbon/human/user)
+	if(!enabled() || !istype(user))
+		return null
+	var/datum/record/crew/record = find_member(user.mind)
+	if(can_identify(user, user.get_idcard(TRUE), record))
+		return get_role(record)
+	return null
+
+/datum/command_tablet_service/proc/member_account(datum/record/crew/member) as /datum/bank_account
+	var/datum/mind/mind = record_mind(member)
+	var/mob/living/carbon/human/employee = mind?.current
+	if(istype(employee))
+		return SSeconomy.bank_accounts_by_id["[employee.account_id]"]
+	return null
+
+/datum/command_tablet_service/proc/get_role(datum/record/crew/record)
+	if(!(record in GLOB.manifest.general))
+		return null
+	if(captain_record?.resolve() == record)
+		return COMMAND_TABLET_CAPTAIN
+	if(!captain_record && (captain_mind?.resolve() == record_mind(record) || acting_mind?.resolve() == record_mind(record)))
+		var/datum/mind/owner = record_mind(record)
+		if(owner && (!captain_mind?.resolve() || captain_mind.resolve() == owner))
+			return COMMAND_TABLET_CAPTAIN
+	return assignments[REF(record)]
+
+/datum/command_tablet_service/proc/can_spend(role, account_id)
+	if(role == COMMAND_TABLET_CAPTAIN)
+		return account_id == ACCOUNT_COM
+	if(!role || role == COMMAND_TABLET_ADJUTANT || !(role in role_names))
+		return FALSE
+	return role == account_id || (role == ACCOUNT_SRV && account_id == ACCOUNT_CIV)
+
+/// An official captaincy event may replace the captain without deriving authority from an ID.
+/datum/command_tablet_service/proc/register_captain(mob/living/carbon/human/captain, acting)
+	if(!enabled() || !captain.mind)
+		return
+	if(acting)
+		if(captain_mind?.resolve())
+			return
+		acting_mind = WEAKREF(captain.mind)
+	else
+		captain_mind = WEAKREF(captain.mind)
+		acting_mind = null
+	var/datum/record/crew/record = find_member(captain.mind)
+	captain_record = record ? WEAKREF(record) : null
+	if(acting || seeded)
+		issue_tablet(captain)
+
+/// Initial jobs only populate the round's default roster. They have no power after this pass.
+/datum/command_tablet_service/proc/seed_roundstart()
+	if(seeded || !enabled())
+		return
+	seeded = TRUE
+	for(var/datum/record/crew/record as anything in GLOB.manifest.general)
+		var/datum/mind/mind = record_mind(record)
+		var/datum/job/job = mind?.assigned_role
+		if(!job || !ishuman(mind.current))
+			continue
+		var/role = starting_roles[job.type]
+		if(role)
+			assignments[REF(record)] = role
+		var/is_captain = mind == captain_mind?.resolve() || mind == acting_mind?.resolve() || istype(job, /datum/job/captain)
+		if(is_captain)
+			if(istype(job, /datum/job/captain))
+				captain_mind = WEAKREF(mind)
+				acting_mind = null
+			captain_record = WEAKREF(record)
+
+/// A job outfit supplies gear independently of who holds the corresponding tablet role.
+/datum/command_tablet_service/proc/equip_outfit_tablet(mob/living/carbon/human/user, job_type)
+	if(job_type && enabled() && (job_type == /datum/job/captain || starting_roles[job_type]))
+		issue_tablet(user)
+
+/datum/command_tablet_service/proc/issue_tablet(mob/living/carbon/human/user)
+	if(!istype(user))
+		return
+	var/recipient_ref = REF(user.mind || user)
+	if(tablet_recipients[recipient_ref])
+		return
+	tablet_recipients[recipient_ref] = TRUE
+	var/obj/item/command_tablet/tablet = new(get_turf(user))
+	tablet.last_owner = user.real_name
+	user.equip_in_one_of_slots(tablet, list(LOCATION_BACKPACK, LOCATION_LPOCKET, LOCATION_RPOCKET, LOCATION_HANDS), indirect_action = TRUE, qdel_on_fail = FALSE)
+
+/datum/command_tablet_service/proc/set_assignment(datum/record/crew/actor, role, datum/record/crew/target, revoke = FALSE)
+	if(get_role(actor) != COMMAND_TABLET_CAPTAIN || !(target in GLOB.manifest.general) || get_role(target) == COMMAND_TABLET_CAPTAIN)
+		return FALSE
+	if(!istext(role) || role == COMMAND_TABLET_CAPTAIN || !(role in role_names))
+		return FALSE
+	var/target_ref = REF(target)
+	if(revoke)
+		if(assignments[target_ref] != role)
+			return FALSE
+		assignments -= target_ref
+	else
+		if(role != COMMAND_TABLET_ADJUTANT)
+			for(var/record_ref in assignments.Copy())
+				if(assignments[record_ref] == role)
+					assignments -= record_ref
+		assignments[target_ref] = role
+		var/datum/mind/mind = record_mind(target)
+		issue_tablet(mind?.current)
+	record_event(revoke ? "Доступ отозван" : "Роль назначена", role_names[role], actor.name, target.name)
+	refresh_tablets()
+	return TRUE
+
+/datum/command_tablet_service/proc/record_event(event, reason, actor, target, reference)
+	history += list(list(
+		"time" = round_timestamp("hh:mm"),
+		"type" = event,
+		"reason" = reason,
+		"actor" = actor,
+		"to" = target,
+		"reference" = reference,
+	))
+
+/datum/command_tablet_service/proc/refresh_tablets()
+	for(var/serial in tablets)
+		var/datum/weakref/entry = tablets[serial]
+		var/obj/item/command_tablet/tablet = entry.resolve()
+		if(tablet)
+			SStgui.update_uis(tablet)
+
+/datum/command_tablet_service/proc/notify_member(datum/record/crew/record, message)
+	var/datum/mind/mind = record_mind(record)
+	var/mob/living/current = mind?.current
+	if(!current)
+		return
+	for(var/obj/item/modular_computer/pda/pda in current.contents)
+		var/datum/computer_file/program/command_tasks/program = pda.find_file_by_name("command_tasks")
+		if(program && pda.get_ntnet_status())
+			pda.alert_call(program, message)
+			return
+	to_chat(current, span_notice("Командный планшет: [message]"))
+
+/datum/command_tablet_service/proc/new_id()
+	next_id++
+	return "[next_id]"
+
+/proc/command_tablet_text(value, limit)
+	if(istext(value))
+		return trim(sanitize(value, apply_ic_filter = TRUE), limit)
+	return ""
+
+/proc/command_tablet_number(value)
+	if(!isnum(value) && !istext(value))
+		return null
+	var/amount = isnum(value) ? value : text2num(value)
+	if(!amount || !IS_FINITE(amount) || amount <= 0 || amount != round(amount) || amount > 1e7)
+		return null
+	return amount

@@ -1,3 +1,80 @@
+/// Resolve the bonus account from the actual commodity, preferring the closest mapped ancestor.
+/proc/trade_hub_bonus_department(obj/offered)
+	var/static/list/departments_by_type = list(
+		/obj/item/crowbar/power = ACCOUNT_ENG,
+		/obj/item/stack/cable_coil = ACCOUNT_ENG,
+		/obj/item/circuitboard/machine/smes = ACCOUNT_ENG,
+		/obj/item/multitool = ACCOUNT_ENG,
+		/obj/item/screwdriver/power = ACCOUNT_ENG,
+		/obj/item/light/tube = ACCOUNT_ENG,
+		/obj/item/stock_parts/power_store/cell/high = ACCOUNT_ENG,
+		/obj/item/scalpel/advanced = ACCOUNT_MED,
+		/obj/item/healthanalyzer/advanced = ACCOUNT_MED,
+		/obj/item/retractor/advanced = ACCOUNT_MED,
+		/obj/item/stack/medical/aloe/fresh = ACCOUNT_MED,
+		/obj/item/food/grown/ambrosia/vulgaris = ACCOUNT_MED,
+		/obj/item/food/grown/flower/poppy = ACCOUNT_MED,
+		/obj/item/stock_parts/scanning_module/phasic = ACCOUNT_SCI,
+		/obj/item/circuitboard/machine/quantumpad = ACCOUNT_SCI,
+		/obj/item/analyzer/ranged = ACCOUNT_SCI,
+		/obj/item/t_scanner/adv_mining_scanner/lesser = ACCOUNT_SCI,
+		/obj/item/stock_parts/matter_bin/bluespace = ACCOUNT_SCI,
+		/obj/item/stock_parts/capacitor/quadratic = ACCOUNT_SCI,
+		/obj/item/stock_parts/micro_laser/quadultra = ACCOUNT_SCI,
+		/obj/item/circuitboard/aicore = ACCOUNT_SCI,
+		/obj/item/mecha_parts/part/odysseus_torso = ACCOUNT_SCI,
+		/obj/item/circuitboard/mecha/odysseus/main = ACCOUNT_SCI,
+		/obj/item/circuitboard/mecha/odysseus/peripherals = ACCOUNT_SCI,
+		/obj/item/shield/riot/tele = ACCOUNT_SEC,
+		/obj/item/holosign_creator/security = ACCOUNT_SEC,
+		/obj/item/clothing/glasses/hud/security = ACCOUNT_SEC,
+		/obj/item/flashlight/seclite = ACCOUNT_SEC,
+		/obj/item/firing_pin/explorer = ACCOUNT_SEC,
+		/obj/item/stock_parts/capacitor/adv = ACCOUNT_SEC,
+		/obj/item/stock_parts/micro_laser/high = ACCOUNT_SEC,
+		/obj/item/stock_parts/servo/nano = ACCOUNT_SEC,
+		/obj/item/food/grown/wheat = ACCOUNT_SRV,
+		/obj/item/food/grown/tomato = ACCOUNT_SRV,
+		/obj/item/food/grown/apple/gold = ACCOUNT_SRV,
+		/obj/item/food/grown/rice = ACCOUNT_SRV,
+		/obj/item/food/grown/corn = ACCOUNT_SRV,
+		/obj/item/food/grown/potato = ACCOUNT_SRV,
+		/obj/item/food/grown/cabbage = ACCOUNT_SRV,
+		/obj/item/food/grown/carrotlike/carrot = ACCOUNT_SRV,
+		/obj/item/food/grown/pumpkin = ACCOUNT_SRV,
+		/obj/item/cultivator = ACCOUNT_SRV,
+		/obj/item/secateurs = ACCOUNT_SRV,
+		/obj/item/plant_analyzer = ACCOUNT_SRV,
+		/obj/item/food/cake/birthday = ACCOUNT_SRV,
+		/obj/item/food/burger/plain = ACCOUNT_SRV,
+		/obj/item/food/donut/plain = ACCOUNT_SRV,
+		/obj/item/food/poppypretzel = ACCOUNT_SRV,
+		/obj/item/food/muffin = ACCOUNT_SRV,
+		/obj/item/analyzer = ACCOUNT_EXP,
+		/obj/item/clothing/glasses/meson = ACCOUNT_EXP,
+		/obj/item/gps = ACCOUNT_EXP,
+		/obj/item/t_scanner = ACCOUNT_EXP,
+		/obj/item/stack/sheet/iron = ACCOUNT_CAR,
+		/obj/item/stack/sheet/glass = ACCOUNT_CAR,
+		/obj/item/stack/rods = ACCOUNT_CAR,
+		/obj/item/stack/sheet/mineral/plasma = ACCOUNT_CAR,
+		/obj/item/stack/sheet/mineral/gold = ACCOUNT_CAR,
+		/obj/item/stack/sheet/mineral/uranium = ACCOUNT_CAR,
+		/obj/item/stack/sheet/mineral/silver = ACCOUNT_CAR,
+		/obj/item/stack/sheet/plasteel = ACCOUNT_CAR,
+		/obj/item/stack/sheet/rglass = ACCOUNT_CAR,
+		/obj/item/stack/sheet/mineral/titanium = ACCOUNT_CAR,
+		/obj/item/stack/sheet/cardboard = ACCOUNT_CAR,
+		/obj/item/stack/sheet/plastic = ACCOUNT_CAR,
+	)
+	var/obj/item/item_type = offered.type
+	while(ispath(item_type, /obj/item))
+		var/department = departments_by_type[item_type]
+		if(department)
+			return department
+		item_type = item_type.parent_type
+	return null
+
 /** Local demand and the price paid for each delivered unit. */
 /datum/trade_hub_request
 	/// Terminal description of the accepted commodity.

@@ -50,7 +50,7 @@
 			if(expedition_find_is_anomalous(find) && !istype(crate, /obj/structure/closet/crate/specimen))
 				return "Находка «[find.name]» аномальна: заказчик принимает её только в ящике для образцов."
 			var/paid = credits()
-			core.investigate_log("Trade hub [core.hub_id] took [find.type] for contract [id] of [customer.name], [paid] credits to cargo.", INVESTIGATE_CARGO)
+			core.investigate_log("Trade hub [core.hub_id] took [find.type] for contract [id] of [customer.name], [paid] credits to expedition.", INVESTIGATE_CARGO)
 			// The order closes and lets go of the find before it leaves, so its loss does not roll the order back.
 			steps[current].add_progress(core)
 			qdel(find)
@@ -74,6 +74,7 @@
 				"customer" = contract.customer.name,
 				"target" = contract.target_name,
 				"credits" = contract.credits(),
+				"recipient" = ACCOUNT_EXP_NAME,
 			))
 	.["contracts"] = contracts
 
@@ -85,7 +86,7 @@
 	var/id = istext(params["id"]) ? params["id"] : null
 	var/obj/machinery/trade_hub_core/corporate/core = get_core()
 	if(!isnull(params["payment"]) && params["payment"] != "cargo")
-		return transaction_result(user, action, id, FALSE, "Контракты экспедиционного корпуса оплачиваются через бюджет карго.")
+		return transaction_result(user, action, id, FALSE, "Награда за контракт поступает на экспедиционный счёт.")
 	var/reason = get_trade_reason(user, core)
 	if(reason || !can_interact(user))
 		return transaction_result(user, action, id, FALSE, reason || "Не удаётся воспользоваться терминалом.")
@@ -94,10 +95,10 @@
 	var/datum/expedition_contract/contract = id ? GLOB.expedition_contracts.contracts[id] : null
 	if(!contract)
 		return transaction_result(user, action, id, FALSE, "Контракт не найден.")
-	var/datum/bank_account/account = SSeconomy.get_dep_account(ACCOUNT_CAR)
+	var/datum/bank_account/department/account = SSeconomy.get_dep_account(ACCOUNT_EXP)
 	var/payment = contract.credits()
 	if(payment > 0 && !account)
-		return transaction_result(user, action, id, FALSE, "Счёт карго недоступен.")
+		return transaction_result(user, action, id, FALSE, "Экспедиционный счёт недоступен.")
 	var/balance_before = account?.account_balance
 	core.busy = TRUE
 	var/failure = contract.deliver_at(core, user)
@@ -106,5 +107,5 @@
 		return transaction_result(user, action, id, FALSE, failure)
 	var/message = "Контракт [contract.customer.name] принят: [contract.name]."
 	if(payment > 0)
-		message += " [trade_hub_budget_receipt(payment, account.account_balance - balance_before)]"
+		message += " [trade_hub_budget_receipt(payment, account.account_balance - balance_before, account.account_holder)]"
 	return transaction_result(user, action, id, TRUE, message)

@@ -453,6 +453,8 @@
 
 		equipped.update_ID_card()
 
+	GLOB.command_tablets.equip_outfit_tablet(equipped, jobtype)
+
 	if(!pda_slot) //This job outfit doesn't have a PDA.
 		return
 

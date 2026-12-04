@@ -148,11 +148,16 @@
 		location.visible_message(span_notice("[capitalize(location.name)] печатает исследовательские заметки по заказу [customer.name]."))
 		playsound(location, 'sound/machines/printer.ogg', 40, TRUE)
 	var/paid = credits()
-	if(paid > 0)
-		SSeconomy.get_dep_account(ACCOUNT_CAR)?.adjust_money(paid, "Контракт [customer.name]: [name]")
+	var/deposited = 0
+	var/department_id = istype(location, /obj/machinery/trade_hub_core/corporate) ? ACCOUNT_EXP : ACCOUNT_CAR
+	var/datum/bank_account/department/account = SSeconomy.get_dep_account(department_id)
+	if(paid > 0 && account)
+		var/balance_before = account.account_balance
+		account.adjust_money(paid, "Контракт [customer.name]: [name]", "contract", source = customer.name, id = id)
+		deposited = account.account_balance - balance_before
 	if(!customer.nanotrasen)
 		customer.first_contract_reward(location)
-	GLOB.expedition_contracts.notify("[customer.nanotrasen ? "Заказ" : "Контракт"] выполнен: [summary()]. [customer.name] благодарит корпус[points > 0 ? "; станции начислено [points] очков исследований" : ""][paid > 0 ? "; награда для бюджета снабжения — [paid] кредитов" : ""].")
+	GLOB.expedition_contracts.notify("[customer.nanotrasen ? "Заказ" : "Контракт"] выполнен: [summary()]. [customer.name] благодарит корпус[points > 0 ? "; станции начислено [points] очков исследований" : ""]. [paid > 0 && account ? trade_hub_budget_receipt(paid, deposited, account.account_holder) : ""]")
 
 /// `find` now counts for this order, brought in by `step`.
 /datum/expedition_contract/proc/bind(atom/movable/find, datum/expedition_contract_step/step)

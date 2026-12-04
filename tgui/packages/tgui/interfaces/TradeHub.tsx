@@ -54,6 +54,18 @@ type Data = {
   output_reason: string | null;
   input_ready: BooleanLike;
   output_ready: BooleanLike;
+  department_reason?: string | null;
+  department_orders?: {
+    id: string;
+    token: string;
+    title: string;
+    pack: string;
+    department: string;
+    remaining: number;
+    goods: string | null;
+    price: number | null;
+    stock: number;
+  }[];
   offers: {
     id: string;
     name: string;
@@ -80,6 +92,11 @@ type Data = {
     remaining: number | null;
     unit_reward: number;
     ready_quantity: number;
+    department_bonuses?: {
+      name: string;
+      quantity: number;
+      amount: number;
+    }[];
     restock_amount: number;
     restock_pending: BooleanLike;
     renewal_pending: BooleanLike;
@@ -94,6 +111,7 @@ type Data = {
     customer: string;
     target: string;
     credits: number;
+    recipient?: string;
   }[];
 };
 
@@ -106,7 +124,12 @@ type TradeRequest = Data['requests'][number];
 
 export function TradeHub() {
   const { act, data } = useBackend<Data>();
-  const { requests = [], contracts = [], reward_market } = data;
+  const {
+    requests = [],
+    contracts = [],
+    department_orders = [],
+    reward_market,
+  } = data;
   const [selectedPayment, setPayment] = useState<'cash' | 'cargo'>(
     data.cargo_access ? 'cargo' : 'cash',
   );
@@ -142,7 +165,7 @@ export function TradeHub() {
   const submitTrade: SubmitTrade = (action, id, button, quote) => {
     lastAction.current = {
       action,
-      id,
+      id: quote && 'order_id' in quote ? quote.order_id : id,
       button,
       focused: document.activeElement === button,
     };
@@ -177,7 +200,8 @@ export function TradeHub() {
     receipt &&
     (tab === 'buy'
       ? receipt.action === 'buy' &&
-        filtered.some((offer) => offer.id === receipt.id)
+        (filtered.some((offer) => offer.id === receipt.id) ||
+          department_orders.some((order) => order.id === receipt.id))
       : (activeView === 'requests' &&
           receipt.action === 'accept' &&
           sortedRequests.some((request) => request.id === receipt.id)) ||
@@ -336,6 +360,14 @@ export function TradeHub() {
                     </div>
                   )}
                 </header>
+                {id === 'buy' && department_orders.length > 0 && (
+                  <DepartmentOrders
+                    orders={department_orders}
+                    reason={data.department_reason || outputReason}
+                    submitTrade={submitTrade}
+                    receipt={receipt}
+                  />
+                )}
                 {id === 'buy' ? (
                   <Section
                     title="Товары узла"
@@ -439,7 +471,11 @@ export function TradeHub() {
                         {!sharedReason && <strong>Приёмка готова. </strong>}
                         {cash
                           ? 'Вы получите голочип. Если руки заняты, чип упадёт у ваших ног.'
-                          : 'Начисление поступит в бюджет карго.'}
+                          : activeView === 'contracts'
+                            ? 'Награда поступит на экспедиционный счёт.'
+                            : activeView === 'requests'
+                              ? 'Базовая выплата поступит в бюджет карго. Надбавка за товар поступит на профильный счёт.'
+                              : 'Начисление поступит в бюджет карго.'}
                       </div>
                     </div>
                     {activeView === 'rewards' && reward_market ? (
@@ -525,6 +561,7 @@ export function TradeHub() {
                               <RequestRow
                                 key={request.id}
                                 request={request}
+                                cash={cash}
                                 reason={sharedReason}
                                 submitTrade={submitTrade}
                                 receipt={
@@ -667,7 +704,9 @@ type SubmitTrade = (
   action: TradeCommand,
   id: string,
   button: HTMLButtonElement,
-  quote?: { cycle: number; count: number; gross: number },
+  quote?:
+    | { cycle: number; count: number; gross: number }
+    | { payment: 'department'; order_id: string; order_token: string },
 ) => void;
 type TradeListProps = {
   reason: string | null;
@@ -842,6 +881,70 @@ function OffersTable({
   );
 }
 
+function DepartmentOrders({
+  orders,
+  reason,
+  receipt,
+  submitTrade,
+}: TradeListProps & { orders: NonNullable<Data['department_orders']> }) {
+  return (
+    <Section title="Согласованные закупки">
+      <TradeTable
+        name="Согласованные закупки"
+        className="TradeHub__offers-table"
+        headings={['Заявка', 'Остаток', 'Цена за ящик', 'Действие']}
+      >
+        {orders.map((order) => (
+          <tbody key={order.id}>
+            <tr>
+              <th scope="row">
+                {order.title}
+                <small>{order.goods}</small>
+                <small>{order.department}</small>
+              </th>
+              <td data-label="Остаток">{order.remaining} ящ.</td>
+              <td data-label="Цена за ящик">
+                {order.price != null && (
+                  <strong className="TradeHub__number">
+                    {formatMoney(order.price)} кр.
+                  </strong>
+                )}
+              </td>
+              <td>
+                <TradeAction
+                  action="buy"
+                  id={order.pack}
+                  name={order.title}
+                  label="Купить по заявке"
+                  sharedReason={null}
+                  reason={
+                    reason ||
+                    (order.price == null
+                      ? 'Товар недоступен.'
+                      : order.stock <= 0
+                        ? 'Распродано.'
+                        : null)
+                  }
+                  submitTrade={(action, id, button) =>
+                    submitTrade(action, id, button, {
+                      payment: 'department',
+                      order_id: order.id,
+                      order_token: order.token,
+                    })
+                  }
+                />
+              </td>
+            </tr>
+            {receipt?.action === 'buy' && receipt.id === order.id && (
+              <ReceiptRow receipt={receipt} columns={4} />
+            )}
+          </tbody>
+        ))}
+      </TradeTable>
+    </Section>
+  );
+}
+
 function ContractsTable({
   contracts,
   reason,
@@ -875,6 +978,7 @@ function ContractsTable({
                 <strong className="TradeHub__number">
                   {formatMoney(contract.credits)} кр.
                 </strong>
+                <small>{contract.recipient}</small>
               </td>
               <td>
                 <TradeAction
@@ -920,10 +1024,11 @@ function requestPause(request: TradeRequest) {
 
 function RequestRow({
   request,
+  cash,
   reason,
   receipt,
   submitTrade,
-}: TradeListProps & { request: TradeRequest }) {
+}: TradeListProps & { cash: boolean; request: TradeRequest }) {
   const pause = requestPause(request);
   const statusId = useId();
   const { required, remaining, ready_quantity: quantity } = request;
@@ -999,9 +1104,22 @@ function RequestRow({
         </td>
         <td data-label="Начисление">
           {!pause && quantity > 0 && (
-            <strong className="TradeHub__number">
-              {formatMoney(quantity * request.unit_reward)} кр.
-            </strong>
+            <>
+              <strong className="TradeHub__number">
+                {formatMoney(quantity * request.unit_reward)} кр.
+              </strong>
+              {!cash && <small>Бюджет снабжения</small>}
+              {!cash && !request.department_bonuses?.length && (
+                <small>Надбавка 0 кр.</small>
+              )}
+              {!cash &&
+                request.department_bonuses?.map((bonus) => (
+                  <small key={bonus.name}>
+                    {bonus.name} +{formatMoney(bonus.amount)} кр. ·{' '}
+                    {bonus.quantity} ед.
+                  </small>
+                ))}
+            </>
           )}
           <small>
             {formatMoney(request.unit_reward)} кр. за{' '}

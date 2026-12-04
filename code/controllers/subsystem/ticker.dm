@@ -256,6 +256,7 @@ SUBSYSTEM_DEF(ticker)
 	equip_characters()
 
 	GLOB.manifest.build()
+	GLOB.command_tablets.seed_roundstart()
 
 	transfer_characters() //transfer keys to the new mobs
 

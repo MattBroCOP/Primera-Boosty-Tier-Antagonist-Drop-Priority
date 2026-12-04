@@ -6,6 +6,14 @@
 [overmap_ships/ATTRIBUTION.md](../overmap_ships/ATTRIBUTION.md), руины — в
 [overmap_ruins/ATTRIBUTION.md](../overmap_ruins/ATTRIBUTION.md).
 
+## Командный планшет
+
+[`icons/command_tablet.dmi`](icons/command_tablet.dmi) — оригинальные спрайты
+32×32 для обычного и заблокированного планшета, отрисованные с помощью Python и Pillow.
+Пропорции и отделка ориентированы на штатные [КПК](../../icons/map_icons/items/pda.dmi)
+и [контроллер крейсерской тяги](icons/cruise_controller.dmi). Все пиксели нарисованы
+с нуля. [Лицензия CC BY-SA 3.0](LICENSE-ASSETS-CC-BY-SA-3.0.txt)
+
 ## Символика торговых узлов
 
 Плакаты, флаги, выставочные штандарты, настенные знаки и наклейки собраны в `icons/trade_insignia.dmi`, напольные рисунки — в `icons/trade_floor_logos.dmi`, варианты для рук — в `icons/trade_standards_lefthand.dmi` и `icons/trade_standards_righthand.dmi`. Адаптация для BandaStation. [Лицензия CC BY-SA 3.0](LICENSE-ASSETS-CC-BY-SA-3.0.txt)

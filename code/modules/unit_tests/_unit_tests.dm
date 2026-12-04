@@ -354,6 +354,7 @@
 #include "overmap_ship_docking.dm"
 #include "overmap_thruster.dm"
 #include "trade_hub.dm"
+#include "command_tablet.dm"
 #include "../../../modular_bandastation/explorers/code/tests.dm"
 #include "../../../modular_bandastation/space_combat/code/kinetic_tests.dm"
 #include "../../../modular_bandastation/space_combat/code/combat_site_tests.dm"

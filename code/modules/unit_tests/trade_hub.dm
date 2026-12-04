@@ -43,12 +43,8 @@
 	abstract_type = /datum/unit_test/trade_hub
 	/// Cargo account used by production transactions.
 	var/datum/bank_account/department/cargo_account
-	/// Balance before this test changes the fixture account.
-	var/original_balance
-	/// Debt must not consume part of a delivery reward unrelated to this test.
-	var/original_debt
-	/// Preserve the original history list while transactions write to a private copy.
-	var/list/original_history
+	/// Restore balances and histories for cargo and every possible bonus recipient.
+	var/list/account_snapshots = list()
 	/// Generating a real supply order advances this global counter.
 	var/original_order_number
 	/// Departmental transactions may unlock the scrapheap shuttle as a side effect.
@@ -70,12 +66,18 @@
 	original_order_number = SSshuttle.order_number
 	original_purchase_requirements = SSshuttle.shuttle_purchase_requirements_met
 	SSshuttle.shuttle_purchase_requirements_met = original_purchase_requirements.Copy()
-	if(cargo_account)
-		original_balance = cargo_account.account_balance
-		original_debt = cargo_account.account_debt
-		original_history = cargo_account.transaction_history
-		cargo_account.account_debt = 0
-		cargo_account.transaction_history = original_history?.Copy()
+	for(var/datum/bank_account/department/account as anything in SSeconomy.departmental_accounts)
+		account_snapshots[account] = list(
+			"balance" = account.account_balance,
+			"debt" = account.account_debt,
+			"history" = account.transaction_history,
+			"ledger" = account.command_tablet_history,
+			"reserved" = account.command_tablet_reserved,
+		)
+		account.account_debt = 0
+		account.transaction_history = account.transaction_history?.Copy()
+		account.command_tablet_history = list()
+		account.command_tablet_reserved = 0
 	core = allocate(/obj/machinery/trade_hub_core/industrial/trade_hub_test)
 	core.hub_id = "unit_test_[REF(src)]"
 	input_pad = allocate(/obj/machinery/trade_hub_pad/input, get_step(run_loc_floor_bottom_left, NORTH))
@@ -93,14 +95,17 @@
 		if(!QDELETED(pack))
 			pack.order_flags = original_pack_flags[pack]
 	original_pack_flags.Cut()
-	if(cargo_account)
-		cargo_account.account_balance = original_balance
-		cargo_account.account_debt = original_debt
-		cargo_account.transaction_history = original_history
+	for(var/datum/bank_account/department/account as anything in account_snapshots)
+		var/list/snapshot = account_snapshots[account]
+		account.account_balance = snapshot["balance"]
+		account.account_debt = snapshot["debt"]
+		account.transaction_history = snapshot["history"]
+		account.command_tablet_history = snapshot["ledger"]
+		account.command_tablet_reserved = snapshot["reserved"]
+	account_snapshots = null
 	SSshuttle.order_number = original_order_number
 	SSshuttle.shuttle_purchase_requirements_met = original_purchase_requirements
 	cargo_account = null
-	original_history = null
 	original_purchase_requirements = null
 	core = null
 	input_pad = null
@@ -235,6 +240,11 @@
 	TEST_ASSERT_EQUAL(cargo_account.account_balance, price - 1, "A rejected unaffordable purchase changed the balance.")
 	TEST_ASSERT_EQUAL(core.stock[pack_type], 3, "A rejected unaffordable purchase consumed stock.")
 	cargo_account.account_balance = price
+	TEST_ASSERT(cargo_account.command_tablet_reserve(1), "The fixture could not reserve one credit.")
+	TEST_ASSERT(!core.buy("[pack_type]"), "An ordinary order bypassed a department reserve.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, price, "A rejected order spent reserved credits.")
+	TEST_ASSERT_EQUAL(core.stock[pack_type], 3, "A rejected order consumed stock.")
+	TEST_ASSERT(cargo_account.command_tablet_release(1), "The fixture could not release the reserved credit.")
 	var/turf/output_tile = get_turf(output_pad)
 	output_pad.forceMove(unpowered_tile)
 	output_pad.power_change()
@@ -292,6 +302,9 @@
 /datum/unit_test/trade_hub/contract_delivery/Run()
 	TEST_ASSERT_NOTNULL(cargo_account, "Cargo account was unavailable.")
 	cargo_account.account_balance = 1000
+	var/datum/bank_account/department/expedition_account = SSeconomy.get_dep_account(ACCOUNT_EXP)
+	TEST_ASSERT_NOTNULL(expedition_account, "Expedition account was unavailable.")
+	var/balance_before = expedition_account.account_balance
 	var/obj/machinery/trade_hub_core/corporate/hub = allocate(/obj/machinery/trade_hub_core/corporate)
 	hub.hub_id = "contract_[REF(src)]"
 	input_pad.hub_id = hub.hub_id
@@ -324,11 +337,12 @@
 	TEST_ASSERT(receipt?["success"] && receipt["action"] == "deliver_contract" && receipt["id"] == contract_id, "The carrier did not receive the completed contract's receipt.")
 	TEST_ASSERT(QDELETED(find), "The paid contract left the certified find inside the crate.")
 	TEST_ASSERT_NULL(find_entry(terminal, contract_id, "contracts"), "The fulfilled contract was still listed for handover.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1000 + quote["credits"], "The corporate delivery did not credit the quoted reward.")
+	TEST_ASSERT_EQUAL(expedition_account.account_balance, balance_before + quote["credits"], "The corporate delivery did not credit the quoted reward to expedition.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1000, "The corporate delivery credited cargo.")
 	terminal.ui_act("deliver_contract", list("id" = contract_id), ui)
 	receipt = terminal.ui_data(carrier)["receipt"]
 	TEST_ASSERT(!receipt["success"], "Submitting the completed contract produced another success receipt.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1000 + quote["credits"], "A repeated contract delivery paid twice.")
+	TEST_ASSERT_EQUAL(expedition_account.account_balance, balance_before + quote["credits"], "A repeated contract delivery paid twice.")
 
 /** Acceptance pays only for the current batch, preserving excess, wrong goods and a closed crate's contents. */
 /datum/unit_test/trade_hub/accept_exact_goods
@@ -363,7 +377,7 @@
 	TEST_ASSERT_EQUAL(quote?["ready_quantity"], 20, "The terminal did not cap a matching stack subtype at the outstanding batch size.")
 	TEST_ASSERT_EQUAL(offered_goods.amount, 25, "Reading the delivery estimate consumed items.")
 	TEST_ASSERT(core.accept("[request_type]"), "A batch inside an open crate could not be accepted.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1400, "The batch did not pay for exactly twenty iron sheets.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1540, "Cargo did not receive the base reward and the 35 percent materials bonus for twenty sheets.")
 	TEST_ASSERT_EQUAL(offered_goods.amount, 5, "Acceptance did not preserve excess stack units.")
 	TEST_ASSERT_EQUAL(offered_goods.loc, open_crate, "Acceptance moved the unconsumed stack out of its crate.")
 	TEST_ASSERT_EQUAL(wrong_goods.amount, 10, "Acceptance consumed a different requested commodity.")
@@ -376,8 +390,36 @@
 	quote = find_entry(terminal, request_type, "requests")
 	TEST_ASSERT_EQUAL(quote?["ready_quantity"], 0, "The terminal quoted leftover items while the filled batch was pending.")
 	TEST_ASSERT(!core.accept("[request_type]"), "A pending batch accepted a duplicate submission.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1400, "A duplicate submission paid twice.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1540, "A duplicate submission paid twice.")
 	TEST_ASSERT_EQUAL(offered_goods.amount, 5, "A duplicate submission consumed excess goods.")
+
+/** A general request must quote and pay the departments for the actual goods accepted from a mixed lot. */
+/datum/unit_test/trade_hub/mixed_department_bonus/Run()
+	var/datum/bank_account/department/expedition = SSeconomy.get_dep_account(ACCOUNT_EXP)
+	var/datum/bank_account/department/science = SSeconomy.get_dep_account(ACCOUNT_SCI)
+	TEST_ASSERT(expedition && science && cargo_account, "The required station budgets were unavailable.")
+	var/expedition_before = expedition.account_balance
+	var/science_before = science.account_balance
+	var/cargo_before = cargo_account.account_balance
+	var/request_type = /datum/trade_hub_request/expedition_gas_analyzers
+	var/datum/trade_hub_request/request = new request_type
+	core.requests[request_type] = request
+	request.unit_reward = 19
+	var/turf/input_tile = get_turf(input_pad)
+	allocate(/obj/item/analyzer, input_tile)
+	allocate(/obj/item/analyzer/ranged, input_tile)
+	allocate(/obj/item/analyzer/ranged, input_tile)
+	var/obj/machinery/computer/trade_hub/terminal = create_terminal(core)
+	terminal.req_access = list()
+	var/mob/living/carbon/human/consistent/operator = allocate(/mob/living/carbon/human/consistent, get_turf(input_pad))
+	var/list/quote = find_entry(terminal, request_type, "requests", operator)
+	TEST_ASSERT_EQUAL(quote?["ready_quantity"], 3, "The mixed quote did not include both analyzer models.")
+	var/list/bonuses = quote["department_bonuses"]
+	TEST_ASSERT_EQUAL(length(bonuses), 2, "The mixed quote did not identify both bonus accounts.")
+	TEST_ASSERT(core.accept("[request_type]"), "The general analyzer request did not accept the mixed lot.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, cargo_before + 57, "Cargo did not receive exactly the base payment.")
+	TEST_ASSERT_EQUAL(expedition.account_balance, expedition_before + 6, "Expedition did not receive the rounded-down bonus for the standard analyzer.")
+	TEST_ASSERT_EQUAL(science.account_balance, science_before + 13, "Science did not get one rounded bonus for both ranged analyzers.")
 
 /** A real scheduled batch pauses without power, then replenishes the whole local stock up to capacity. */
 /datum/unit_test/trade_hub/restock_timer
@@ -413,7 +455,7 @@
 	TEST_ASSERT_EQUAL(other_core.stock[/datum/supply_pack/engineering/tools], 3, "A delivery replenished another core's inventory.")
 	TEST_ASSERT_EQUAL(request.delivered, 0, "The completed batch did not reopen acceptance.")
 	TEST_ASSERT_EQUAL(request.remaining, 40, "Replenishment restored exhausted demand.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1400, "Timer completion duplicated the delivery payment.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1540, "Timer completion duplicated the delivery payment.")
 	// The next batch must finish through its real timer while power remains uninterrupted.
 	core.stock[/datum/supply_pack/engineering/tools] = 2
 	allocate(/obj/item/stack/sheet/iron, get_turf(input_pad), 20, FALSE)
@@ -424,7 +466,7 @@
 	TEST_ASSERT_EQUAL(core.stock[/datum/supply_pack/engineering/power], 5, "The live timer did not replenish electronics exactly once.")
 	TEST_ASSERT_EQUAL(other_core.stock[/datum/supply_pack/engineering/tools], 3, "The live timer replenished another core.")
 	TEST_ASSERT_EQUAL(request.remaining, 20, "The next batch did not preserve the finite quota.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1800, "The next batch was not paid exactly once.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2080, "The next batch was not paid exactly once.")
 
 /** Removing a core releases its owned demand and removes its pending callback from the real timer queue. */
 /datum/unit_test/trade_hub/delete_pending_batch
@@ -613,7 +655,7 @@
 	request.renewal_delay = 2 SECONDS
 	var/list/expected_stock = list(2, 4, 6)
 	var/list/expected_remaining = list(40, 20, 0)
-	var/list/expected_balance = list(1400, 1800, 2200)
+	var/list/expected_balance = list(1540, 2080, 2620)
 	for(var/batch in 1 to 3)
 		allocate(/obj/item/stack/sheet/iron, get_turf(input_pad), 20, FALSE)
 		TEST_ASSERT(core.accept("[request_type]"), "Quota batch [batch] could not be delivered.")
@@ -637,16 +679,16 @@
 	TEST_ASSERT_NOTNULL(replacement, "The live renewal timer did not install the other available commodity.")
 	TEST_ASSERT_NULL(core.requests[request_type], "The old request remained addressable after rotation.")
 	TEST_ASSERT_EQUAL(core.stock[/datum/supply_pack/engineering/tools], 6, "Renewing demand granted another stock replenishment.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2200, "Renewing demand granted another delivery payment.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2620, "Renewing demand granted another delivery payment.")
 	TEST_ASSERT(!core.accept("[request_type]"), "A stale terminal ID accepted the old goods after rotation.")
 	TEST_ASSERT_EQUAL(next_batch.amount, 20, "A stale terminal ID consumed goods after rotation.")
 	TEST_ASSERT(!core.renew_request(request), "A replaced request accepted duplicate renewal.")
 	TEST_ASSERT_EQUAL(core.stock[/datum/supply_pack/engineering/tools], 6, "Duplicate renewal replenished stock.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2200, "Duplicate renewal paid cargo.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2620, "Duplicate renewal paid cargo.")
 	offer_request_goods(replacement)
 	TEST_ASSERT(core.accept("[replacement.type]"), "The replacement demand did not accept its real commodity.")
 	TEST_ASSERT_EQUAL(replacement.remaining, 2, "The first batch did not consume the replacement's fresh quota.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2550, "The replacement batch was not paid exactly once.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 2970, "The replacement batch was not paid exactly once.")
 
 /** The terminal and the cargo account must quote and pay the same premium over this hub's ordinary price. */
 /datum/unit_test/trade_hub/high_demand/Run()
@@ -670,7 +712,8 @@
 	TEST_ASSERT_EQUAL(quote["unit_reward"], ordinary_price * 1.5, "The quoted price did not include exactly the high-demand bonus.")
 	allocate(/obj/item/stack/sheet/iron, get_turf(input_pad), 2, FALSE)
 	TEST_ASSERT(hub.accept("[request_type]"), "The high-demand request rejected a partial iron delivery.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1000 + 2 * quote["unit_reward"], "Cargo was not paid the premium quoted for both sheets.")
+	var/payment = 2 * quote["unit_reward"]
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1000 + payment + floor(payment * 0.35), "Cargo was not paid the premium and materials bonus for both sheets.")
 
 /** Returning opened empty crates pays immediately on every delivery without replenishing stock. */
 /datum/unit_test/trade_hub/standing_crate_returns/Run()
@@ -746,8 +789,11 @@
 		var/balance_before = cargo_account.account_balance
 		offer_request_goods(request)
 		TEST_ASSERT(hub.accept("[request_type]"), "The selected credit-target batch could not be delivered.")
-		var/payment = cargo_account.account_balance - balance_before
+		var/payment = request.batch_size * request.unit_reward
 		TEST_ASSERT(abs(payment - targets[hub]) <= 100, "[hub.type] paid [payment] for one batch instead of approximately [targets[hub]].")
+		if(hub != corporate)
+			payment += floor(payment * 0.35)
+		TEST_ASSERT_EQUAL(cargo_account.account_balance, balance_before + payment, "The settled cargo payment did not match the batch.")
 		TEST_ASSERT(request.ready_at > world.time, "Completing the credit-target batch did not schedule replenishment.")
 		TEST_ASSERT(!hub.accept("[request_type]"), "A pending credit-target batch could be submitted twice.")
 		TEST_ASSERT_EQUAL(cargo_account.account_balance, balance_before + payment, "A repeated credit-target submission paid twice.")
@@ -905,7 +951,7 @@
 	TEST_ASSERT(quote?["renewal_pending"] && quote["waiting_for_power"], "The terminal did not show a due rotation waiting for power.")
 	TEST_ASSERT_EQUAL(quote["renew_in"], 0, "An overdue rotation displayed a continuing countdown.")
 	TEST_ASSERT_EQUAL(core.stock[/datum/supply_pack/engineering/tools], 2, "The final batch did not replenish exactly once before rotation.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1400, "Waiting without power changed the delivery payment.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1540, "Waiting without power changed the delivery payment.")
 	core.forceMove(core_tile)
 	core.power_change()
 	var/datum/trade_hub_request/replacement = core.requests[/datum/trade_hub_request/industrial_power_tools]
@@ -916,7 +962,7 @@
 	UNTIL(world.time >= deadline)
 	TEST_ASSERT_EQUAL(core.requests[/datum/trade_hub_request/industrial_power_tools], replacement, "The expired timer replaced demand again after recovery.")
 	TEST_ASSERT_EQUAL(core.stock[/datum/supply_pack/engineering/tools], 2, "Power recovery produced an extra stock replenishment.")
-	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1400, "Power recovery produced an extra payment.")
+	TEST_ASSERT_EQUAL(cargo_account.account_balance, 1540, "Power recovery produced an extra payment.")
 
 /** Deleting a core during renewal must remove its second-phase callback as well as its request. */
 /datum/unit_test/trade_hub/delete_pending_renewal

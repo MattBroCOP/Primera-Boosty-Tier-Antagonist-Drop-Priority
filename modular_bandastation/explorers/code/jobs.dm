@@ -18,7 +18,7 @@
 	config_tag = "EXPLORER"
 	tgui_icon = FA_ICON_BINOCULARS
 	paycheck = PAYCHECK_CREW
-	paycheck_department = ACCOUNT_CIV
+	paycheck_department = ACCOUNT_EXP
 	bounty_types = CIV_JOB_BASIC
 	family_heirlooms = list(/obj/item/gps, /obj/item/multitool)
 	mail_goodies = list(/obj/item/stack/spacecash/c500 = 3)

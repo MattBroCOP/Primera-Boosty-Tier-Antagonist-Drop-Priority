@@ -20,7 +20,7 @@
 	plasmaman_outfit = /datum/outfit/plasmaman/captain
 
 	paycheck = PAYCHECK_COMMAND
-	paycheck_department = ACCOUNT_SEC
+	paycheck_department = ACCOUNT_COM
 
 	mind_traits = list(HEAD_OF_STAFF_MIND_TRAITS)
 	desensitized_base = DESENSITIZED_THRESHOLD
