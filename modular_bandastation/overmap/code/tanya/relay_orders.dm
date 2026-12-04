@@ -196,7 +196,7 @@
 	if(click_order)
 		if(middle_click)
 			return
-		if(!target_visible && !(click_order in list("move", "patrol") && left_click))
+		if(!target_visible && !((click_order in list("move", "patrol")) && left_click))
 			return
 		if(click_order == "patrol" && (!patrol_start || patrol_start.z != target_turf.z))
 			patrol_start = target_turf
