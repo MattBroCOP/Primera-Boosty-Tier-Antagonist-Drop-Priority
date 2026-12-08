@@ -1,6 +1,16 @@
 /datum/unit_test/command_tablet_assignments/Run()
 	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
-	var/datum/record/crew/operator = allocate(/datum/record/crew)
+	var/mob/living/carbon/human/consistent/operator_body = allocate(/mob/living/carbon/human/consistent)
+	var/datum/mind/operator_mind = allocate(/datum/mind)
+	operator_mind.current = operator_body
+	operator_mind.assigned_role = SSjob.get_job_type(/datum/job/assistant)
+	operator_body.mind = operator_mind
+	GLOB.manifest.inject(operator_body)
+	var/datum/record/crew/operator = service.find_member(operator_mind)
+	TEST_ASSERT_NOTNULL(operator, "The appointee must have a manifest record.")
+	allocated += operator
+	var/datum/record/locked/operator_identity = locate(operator.lock_ref) in GLOB.manifest.locked
+	allocated += operator_identity
 	var/datum/record/crew/replacement = allocate(/datum/record/crew)
 	var/datum/record/crew/adjutant = allocate(/datum/record/crew)
 	var/datum/record/crew/captain = allocate(/datum/record/crew)
@@ -9,6 +19,8 @@
 	TEST_ASSERT(!service.set_assignment(operator, ACCOUNT_ENG, operator), "An unassigned crew member must not grant access.")
 	TEST_ASSERT(service.set_assignment(captain, ACCOUNT_ENG, operator), "The captain must be able to appoint a manager.")
 	TEST_ASSERT(service.can_spend(service.get_role(operator), ACCOUNT_ENG), "The appointment must grant the engineering budget even without a credential trim.")
+	TEST_ASSERT(!length(operator_body.get_all_contents_type(/obj/item/command_tablet)), "An appointment must not put a tablet in the appointee's inventory.")
+	TEST_ASSERT_NULL(locate(/obj/item/command_tablet) in get_turf(operator_body), "An appointment must not spawn a tablet at the appointee's feet.")
 	TEST_ASSERT(!service.can_spend(service.get_role(operator), ACCOUNT_MED), "An appointment must not grant a second department's budget.")
 	TEST_ASSERT(service.set_assignment(captain, "adjunct", adjutant), "The captain must be able to appoint an adjutant.")
 	TEST_ASSERT(!service.can_spend(service.get_role(adjutant), ACCOUNT_ENG), "Adjutants must remain read-only.")
@@ -17,6 +29,52 @@
 	TEST_ASSERT(service.can_spend(service.get_role(replacement), ACCOUNT_ENG), "The replacement must gain the budget.")
 	TEST_ASSERT(service.set_assignment(captain, "adjunct", adjutant, revoke = TRUE), "The captain must be able to remove an adjutant.")
 	TEST_ASSERT_NULL(service.get_role(adjutant), "A revoked adjutant must lose command access.")
+
+/// A latejoining head can fill a vacancy in the tablet roster without displacing an appointee.
+/datum/unit_test/command_tablet_latejoin_head
+	var/list/original_overmap
+	var/datum/command_tablet_service/original_service
+
+/datum/unit_test/command_tablet_latejoin_head/Destroy()
+	if(original_service)
+		GLOB.command_tablets = original_service
+		SSmapping.current_map.overmap = original_overmap
+	return ..()
+
+/datum/unit_test/command_tablet_latejoin_head/Run()
+	original_overmap = SSmapping.current_map.overmap
+	original_service = GLOB.command_tablets
+	SSmapping.current_map.overmap = list("station_id" = "command-tablet-test")
+	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)
+	GLOB.command_tablets = service
+	var/datum/record/crew/captain = allocate(/datum/record/crew)
+	var/datum/record/crew/appointee = allocate(/datum/record/crew)
+	service.captain_record = WEAKREF(captain)
+	TEST_ASSERT(service.set_assignment(captain, ACCOUNT_MED, appointee), "The captain must appoint a medical manager before latejoin.")
+
+	var/datum/record/crew/medical_head = inject_latejoin_head(/datum/job/chief_medical_officer)
+	TEST_ASSERT_NOTNULL(medical_head, "The latejoining chief medical officer must join the manifest.")
+	TEST_ASSERT_NULL(service.get_role(medical_head), "The latejoining chief medical officer must wait for reassignment.")
+	TEST_ASSERT_EQUAL(service.get_role(appointee), ACCOUNT_MED, "The captain's appointee must retain medical access.")
+
+	var/datum/record/crew/engineering_head = inject_latejoin_head(/datum/job/chief_engineer)
+	TEST_ASSERT_NOTNULL(engineering_head, "The latejoining chief engineer must join the manifest.")
+	TEST_ASSERT_EQUAL(service.get_role(engineering_head), ACCOUNT_ENG, "The latejoining chief engineer must get access to the vacant engineering role.")
+
+/datum/unit_test/command_tablet_latejoin_head/proc/inject_latejoin_head(job_type)
+	var/mob/living/carbon/human/consistent/head = allocate(/mob/living/carbon/human/consistent)
+	var/datum/mind/mind = allocate(/datum/mind)
+	mind.current = head
+	head.mind = mind
+	mind.assigned_role = SSjob.get_job_type(job_type)
+	mind.late_joiner = TRUE
+	GLOB.manifest.inject(head, initial_join = TRUE)
+	var/datum/record/crew/member = GLOB.command_tablets.find_member(mind)
+	if(member)
+		allocated += member
+		var/datum/record/locked/identity = locate(member.lock_ref) in GLOB.manifest.locked
+		allocated += identity
+	return member
 
 /// A retry must not consume the next box of an order, including when a second operator is assigned to collect it.
 /datum/unit_test/trade_hub/command_tablet_purchase_replay

@@ -152,7 +152,7 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 	issue_tablet(captain)
 	refresh_tablets()
 
-/// Initial jobs only populate the round's default roster. They have no power after this pass.
+/// Populate the default tablet roster from the roundstart crew.
 /datum/command_tablet_service/proc/seed_roundstart()
 	if(seeded || !enabled())
 		return
@@ -167,6 +167,19 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 			assignments[REF(record)] = role
 		if(is_captain_job(job))
 			register_captain(mind.current)
+
+/// Give a newly arrived department head the default role if the roster has a vacancy.
+/datum/command_tablet_service/proc/assign_latejoin_head(datum/record/crew/record, datum/job/job)
+	if(!enabled())
+		return
+	var/role = starting_roles[job.type]
+	if(!(role in staff_departments))
+		return
+	for(var/record_ref in assignments)
+		if(assignments[record_ref] == role && crew_member(record_ref))
+			return
+	assignments[REF(record)] = role
+	refresh_tablets()
 
 /// A job outfit supplies gear independently of who holds the corresponding tablet role.
 /datum/command_tablet_service/proc/equip_outfit_tablet(mob/living/carbon/human/user, job_type)
@@ -200,8 +213,6 @@ GLOBAL_DATUM_INIT(command_tablets, /datum/command_tablet_service, new)
 				if(assignments[record_ref] == role)
 					assignments -= record_ref
 		assignments[target_ref] = role
-		var/datum/mind/mind = record_mind(target)
-		issue_tablet(mind?.current)
 	record_event(revoke ? "Доступ отозван" : "Роль назначена", role_names[role], actor.name, target.name)
 	refresh_tablets()
 	return TRUE

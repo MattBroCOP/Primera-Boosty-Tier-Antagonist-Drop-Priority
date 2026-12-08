@@ -167,6 +167,8 @@ GLOBAL_DATUM_INIT(manifest, /datum/manifest, new)
 	var/datum/job/prisoner/prisoner_job = person.mind.assigned_role
 	if(initial_join && istype(prisoner_job))
 		prisoner_job.register_initial_prisoner_record(person, crew_record)
+	if(initial_join && person.mind.late_joiner)
+		GLOB.command_tablets.assign_latejoin_head(crew_record, assigned_role)
 
 /// Edits the rank and trim of the found record.
 /datum/manifest/proc/modify(name, assignment, trim)
