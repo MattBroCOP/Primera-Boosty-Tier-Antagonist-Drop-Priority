@@ -212,11 +212,7 @@ function Workspace() {
         key={serverPage}
         aria-busy={!!loadingPage}
       >
-        {loadingPage ? (
-          <div className="CommandTablet__loading" role="status">
-            Открываем раздел «{pages[page].label}»…
-          </div>
-        ) : (
+        {!loadingPage && (
           <>
             {page === 'finance' && (
               <Finance
