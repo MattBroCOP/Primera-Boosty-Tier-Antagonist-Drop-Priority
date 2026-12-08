@@ -246,7 +246,7 @@
 	var/stock = hub.stock[pack_type]
 	var/reputation = hub.get_reputation(operator)
 	var/price = hub.purchase_price(pack.get_cost(), reputation)
-	var/balance = price * 2
+	var/balance = price * 3
 	cargo_account.account_balance = balance
 	TEST_ASSERT(terminal.allowed(operator), "The quartermaster's ID must have Cargo access.")
 	TEST_ASSERT(hub.has_available_pack(pack_type, pack, reputation), "The corporate supplier must carry the unlocked station goal.")
@@ -264,7 +264,7 @@
 		"destination" = "Cargo bay",
 		"items" = list(
 			list("title" = "Cardboard boxes", "count" = 4),
-			list("title" = "Station goal", "count" = 1),
+			list("title" = "Station goal", "count" = 2),
 			list("title" = "Backup goal package", "count" = 1),
 		),
 	)
@@ -303,20 +303,33 @@
 	terminal.ui_act("buy", purchase, ui)
 	TEST_ASSERT(!terminal.ui_data(operator)["receipt"]["success"], "An unapproved quote cannot be bought using its reference.")
 	TEST_ASSERT_NULL(service.act_order("approve_order", operator_record, ACCOUNT_CAR, quote, operator), "The quartermaster must be able to reserve Cargo funds for their own purchase.")
-	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price, "The approval reserves the quoted cost on the Cargo account.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price * 2, "The approval reserves the quoted cost on the Cargo account.")
 	TEST_ASSERT(!hub.buy("[pack_type]", operator, list(), terminal, order_id = boxes["id"], order_token = order.purchase_token()), "The warehouse line cannot use its sibling's approved purchase token.")
 	quote["id"] = lines[3]["id"]
 	TEST_ASSERT_NULL(service.act_order("propose_order", operator_record, ACCOUNT_CAR, quote, operator), "Cargo can quote the same pack for another line.")
 	TEST_ASSERT_NULL(service.act_order("approve_order", captain, captain_role, quote, null), "Both lines can have independent reserves for the same pack.")
 	TEST_ASSERT(!hub.buy("[pack_type]", operator, list(), terminal, order_id = quote["id"], order_token = order.purchase_token()), "Two approved lines for the same pack must not accept each other's tokens.")
 	TEST_ASSERT_NULL(service.act_order("cancel_order", operator_record, ACCOUNT_CAR, quote, operator), "Cargo can withdraw just the backup line.")
-	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price, "Withdrawing the backup must leave the original purchase funded.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price * 2, "Withdrawing the backup must leave the original purchase funded.")
 	terminal.ui_act("buy", purchase, ui)
 	TEST_ASSERT(terminal.ui_data(operator)["receipt"]["success"], "The approved order must issue the goal package.")
 	TEST_ASSERT_EQUAL(cargo_account.account_balance, balance - price, "The approved purchase must debit Cargo once.")
-	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, 0, "Issuing the package consumes its reservation.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price, "Only the unpurchased package must remain reserved.")
 	TEST_ASSERT_EQUAL(hub.stock[pack_type], stock - 1, "One approved purchase consumes one available package.")
 	TEST_ASSERT_NOTNULL(locate(/obj/structure/closet/crate) in get_turf(output_pad), "The package must reach the hub output pad.")
+
+	deltimer(order.expiry_timer)
+	order.expire()
+	var/list/expired = find_row(service.order_data(operator_record, ACCOUNT_CAR), order.id)
+	TEST_ASSERT_EQUAL(expired["status"], "offer_expired", "An expired quote must be distinguishable from a newly submitted request.")
+	TEST_ASSERT(expired["canPropose"] && expired["canDispatch"] && !expired["canAccept"], "Cargo must be able to requote the remainder and deliver the purchased crate.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, 0, "Expiry must release the unspent reserve.")
+	hub.stock[pack_type] = stock
+	quote["id"] = order.id
+	quote["unitPrice"] = price + 1
+	TEST_ASSERT_NULL(service.act_order("propose_order", operator_record, ACCOUNT_CAR, quote, operator), "Cargo must be able to requote the same line after expiry.")
+	TEST_ASSERT_NULL(service.act_order("approve_order", operator_record, ACCOUNT_CAR, quote, operator), "The replacement offer must be eligible for a new approval.")
+	TEST_ASSERT_EQUAL(cargo_account.command_tablet_reserved, price + 1, "The new price must be reserved for just the one remaining crate.")
 
 /datum/unit_test/trade_hub/command_tablet_cargo_approval/Destroy()
 	if(original_service)
@@ -366,6 +379,10 @@
 	params["pack"] = "[private_pack]"
 	TEST_ASSERT_NULL(service.propose_order(order, member, params, operator), "The newly unlocked offer must be eligible for a quote.")
 	TEST_ASSERT_EQUAL(order.pack_type, private_pack, "The quote must use the chosen pack.")
+	deltimer(order.expiry_timer)
+	order.expire()
+	TEST_ASSERT_EQUAL(order.status, "offer_expired", "An unapproved quote must also show that it expired.")
+	TEST_ASSERT(order.can_accept() && order.can_quote(), "With nothing purchased, Cargo can still supply local stock or prepare a new quote.")
 
 /datum/unit_test/command_tablet_employee_order/Run()
 	var/datum/command_tablet_service/service = allocate(/datum/command_tablet_service)

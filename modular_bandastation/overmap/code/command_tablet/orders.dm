@@ -53,7 +53,7 @@
 	expiry_timer = null
 	if(status in list("proposed", "approved"))
 		release_reservation()
-		status = "submitted"
+		status = "offer_expired"
 		append_event("Срок предложения истёк", null, "Резерв освобождён.")
 		if(GLOB.command_tablets.orders[id] == src)
 			GLOB.command_tablets.notify_role(ACCOUNT_CAR, "Срок предложения по заявке [label()] истёк. Подготовьте новое предложение.", tablet_alert = TRUE)
@@ -188,12 +188,12 @@
 /// Once a crate has been purchased, all remaining deliveries use the existing purchase and receipt accounting.
 /datum/command_tablet_order/proc/can_accept()
 	if(supplier_role == ACCOUNT_CAR)
-		return status == "submitted" && !purchased
+		return !purchased && (status in list("submitted", "offer_expired"))
 	return status == "awaiting_supplier"
 
 /// Cargo can revise a quote for the remaining unpurchased packages.
 /datum/command_tablet_order/proc/can_quote()
-	return supplier_role == ACCOUNT_CAR && purchased < count && (status in list("submitted", "proposed", "approved"))
+	return supplier_role == ACCOUNT_CAR && purchased < count && (status in list("submitted", "proposed", "approved", "offer_expired"))
 
 /// Pickup assignments apply only to the boxes still available under a live approval.
 /datum/command_tablet_order/proc/has_approved_pickup()
@@ -298,7 +298,7 @@
 				else
 					notify_role(order.supplier_role, "Заказ [order.label()] отменён заказчиком. [comment]", tablet_alert = TRUE)
 		if("return_order")
-			if(!approves_price || order.status != "proposed")
+			if(!approves_price || order.status != "proposed" || order.expires <= world.time)
 				return "Предложение недоступно для пересмотра."
 			order.status = "submitted"
 			order.append_event("Запрошен пересмотр", member.name, comment)

@@ -214,9 +214,11 @@ export function OrderLine({
                 id="tablet-prepare-proposal"
                 onClick={(event) => propose(event.currentTarget)}
               >
-                {canAccept
-                  ? 'Закупить в торговом узле'
-                  : 'Подготовить предложение'}
+                {order.status === 'offer_expired'
+                  ? 'Выставить новую цену'
+                  : canAccept
+                    ? 'Закупить в торговом узле'
+                    : 'Подготовить предложение'}
               </Button>
             )}
             {!!approvable && (
