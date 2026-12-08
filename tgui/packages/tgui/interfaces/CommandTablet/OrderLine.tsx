@@ -11,6 +11,7 @@ import { useBackend } from '../../backend';
 import {
   type CommandData,
   cargoSupplier,
+  needsNewQuote,
   type Order,
   wholeNumber,
 } from './data';
@@ -214,7 +215,7 @@ export function OrderLine({
                 id="tablet-prepare-proposal"
                 onClick={(event) => propose(event.currentTarget)}
               >
-                {order.status === 'offer_expired'
+                {needsNewQuote(order.status)
                   ? 'Выставить новую цену'
                   : canAccept
                     ? 'Закупить в торговом узле'
@@ -336,7 +337,7 @@ export function OrderLine({
                       })
                     }
                   >
-                    Вернуть на согласование
+                    Вернуть на пересмотр
                   </Button>
                 )}
                 {!!cancelable && (

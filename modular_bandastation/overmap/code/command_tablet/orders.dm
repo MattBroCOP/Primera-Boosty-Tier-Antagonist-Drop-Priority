@@ -188,12 +188,12 @@
 /// Once a crate has been purchased, all remaining deliveries use the existing purchase and receipt accounting.
 /datum/command_tablet_order/proc/can_accept()
 	if(supplier_role == ACCOUNT_CAR)
-		return !purchased && (status in list("submitted", "offer_expired"))
+		return !purchased && (status in list("submitted", "offer_expired", "revision_requested"))
 	return status == "awaiting_supplier"
 
 /// Cargo can revise a quote for the remaining unpurchased packages.
 /datum/command_tablet_order/proc/can_quote()
-	return supplier_role == ACCOUNT_CAR && purchased < count && (status in list("submitted", "proposed", "approved", "offer_expired"))
+	return supplier_role == ACCOUNT_CAR && purchased < count && (status in list("submitted", "proposed", "approved", "offer_expired", "revision_requested"))
 
 /// Pickup assignments apply only to the boxes still available under a live approval.
 /datum/command_tablet_order/proc/has_approved_pickup()
@@ -300,9 +300,12 @@
 		if("return_order")
 			if(!approves_price || order.status != "proposed" || order.expires <= world.time)
 				return "Предложение недоступно для пересмотра."
-			order.status = "submitted"
+			order.status = "revision_requested"
+			deltimer(order.expiry_timer)
+			order.expiry_timer = null
+			order.expires = null
 			order.append_event("Запрошен пересмотр", member.name, comment)
-			notify_role(ACCOUNT_CAR, "Заявка [order.label()] возвращена на согласование. [comment]", tablet_alert = TRUE)
+			notify_role(ACCOUNT_CAR, "Заявка [order.label()] возвращена на пересмотр. [comment]", tablet_alert = TRUE)
 		if("dispatch_order")
 			var/count = command_tablet_number(params["count"])
 			if(!is_cargo || !count || count > order.purchased - order.delivered)

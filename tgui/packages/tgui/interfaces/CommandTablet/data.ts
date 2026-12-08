@@ -95,9 +95,13 @@ export type OrderPickup = {
   revision: number;
 };
 
+export function needsNewQuote(status: string) {
+  return status === 'offer_expired' || status === 'revision_requested';
+}
+
 export function orderActionLabel(order: Order) {
   if (order.canReview) return 'Согласовать заявку';
-  if (order.canPropose && order.status === 'offer_expired')
+  if (order.canPropose && needsNewQuote(order.status))
     return 'Выставить новую цену';
   if (order.canAccept && order.canPropose) return 'Выбрать способ снабжения';
   if (order.canAccept) return 'Рассмотреть заявку';
@@ -206,6 +210,7 @@ export const orderStates: Record<string, [string, string?]> = {
   in_progress: ['В работе', 'primary'],
   submitted: ['Отправлена', 'label'],
   proposed: ['На согласовании цены', 'average'],
+  revision_requested: ['На пересмотре', 'average'],
   offer_expired: ['Срок предложения истёк', 'average'],
   approved: ['Согласована', 'good'],
   purchased: ['Закупается', 'primary'],
