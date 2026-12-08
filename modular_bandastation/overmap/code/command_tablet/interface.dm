@@ -48,10 +48,6 @@
 	if(!ui.open())
 		qdel(ui)
 
-/obj/item/command_tablet/ui_close(mob/user)
-	if(session.user_ref?.resolve() == user)
-		session.logout()
-
 /obj/item/command_tablet/ui_data(mob/user)
 	return session.get_data(user, src)
 
@@ -449,7 +445,7 @@
 			"canAccept" = is_supplier && order.can_accept(),
 			"canDecline" = is_supplier && order.status == "awaiting_supplier",
 			"canFulfill" = is_supplier && order.status == "in_progress",
-			"canApprove" = role && role == order_approval_role(order.department_id) && order.status == "proposed" && order.expires > world.time,
+			"canApprove" = order.status == "proposed" && order.expires > world.time && can_approve_order(order, member, role),
 			"canCancel" = order.can_cancel(role, manages_budget),
 			"canDispatch" = is_cargo && order.delivered < order.purchased,
 			"canReceive" = role != COMMAND_TABLET_ADJUTANT && (manages_budget || is_recipient) && order.received < order.delivered,

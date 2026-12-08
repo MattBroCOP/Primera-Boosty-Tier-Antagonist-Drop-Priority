@@ -214,7 +214,7 @@
 		return "Заявка недоступна."
 	var/manages_budget = can_spend(role, order.department_id)
 	var/cargo_order = order.supplier_role == ACCOUNT_CAR
-	var/approves_price = cargo_order && role && role == order_approval_role(order.department_id)
+	var/approves_price = can_approve_order(order, member, role)
 	var/is_cargo = cargo_order && role == ACCOUNT_CAR
 	var/is_supplier = role == order.supplier_role
 	var/comment = command_tablet_text(params["comment"], 400)
@@ -373,7 +373,15 @@
 	notify_role(order_approval_role(order.department_id), "Для заявки [order.label()] выставлено предложение.", tablet_alert = needs_approval)
 	return null
 
-/// Cargo prepares the prices, so the captain authorizes purchases on its account.
+/// The quartermaster may fund their own Cargo request from the Cargo account.
+/datum/command_tablet_service/proc/can_approve_order(datum/command_tablet_order/order, datum/record/crew/member, role)
+	if(!role || order.supplier_role != ACCOUNT_CAR)
+		return FALSE
+	if(role == ACCOUNT_CAR)
+		return order.department_id == ACCOUNT_CAR && order.requester_ref == REF(member)
+	return role == order_approval_role(order.department_id)
+
+/// Default approver notified when Cargo submits a quote.
 /datum/command_tablet_service/proc/order_approval_role(department_id)
 	return department_id == ACCOUNT_CAR ? COMMAND_TABLET_CAPTAIN : department_role(department_id)
 
