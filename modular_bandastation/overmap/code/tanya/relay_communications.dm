@@ -118,18 +118,8 @@
 /datum/action/innate/tanya_droid_speech
 	name = "Речь дронов"
 	desc = "Ввести реплику, которую произнесут выбранные в камере дроны."
-	button_icon = 'modular_bandastation/overmap/icons/tanya_droid_speech.png'
-	button_icon_state = ""
-
-/datum/action/innate/tanya_droid_speech/New(Target)
-	. = ..()
-	var/icon/source_icon = icon(button_icon)
-	source_icon.Scale(32, 32)
-	button_icon = source_icon
-
-/datum/action/innate/tanya_droid_speech/apply_button_icon(atom/movable/screen/movable/action_button/current_button, force = FALSE)
-	current_button.icon = button_icon
-	current_button.icon_state = button_icon_state
+	button_icon = 'modular_bandastation/overmap/icons/tanya_droid_speech.dmi'
+	button_icon_state = "tanya_droid_speech"
 
 /datum/action/innate/tanya_droid_speech/IsAvailable(feedback = FALSE)
 	if(!..())
