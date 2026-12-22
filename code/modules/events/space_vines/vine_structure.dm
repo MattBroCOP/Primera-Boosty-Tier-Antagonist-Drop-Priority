@@ -155,13 +155,62 @@
 		to_chat(victim, span_userdanger("The vines [pick("wind", "tangle", "tighten")] around you!"))
 		buckle_mob(victim, force = TRUE)
 
+/// Keep the four ordinary directions and add only exits connected to this tile.
+/obj/structure/spacevine/proc/get_spread_directions()
+	var/obj/structure/ladder/ladder = locate() in loc
+	var/obj/structure/stairs/stairs = locate() in loc
+	if(!ladder && !stairs)
+		return GLOB.cardinals
+
+	var/list/directions = GLOB.cardinals.Copy()
+	if(ladder?.up)
+		directions += UP
+	if(ladder?.down)
+		directions += DOWN
+	if(stairs && stairs.isTerminator() && can_z_move(UP, z_move_flags = ZMOVE_ALLOW_ANCHORED))
+		directions += (stairs.dir | UP)
+	return directions
+
+/// Follow ladder links and the actual stair landing. Never plant a vine in the opening itself.
+/obj/structure/spacevine/proc/get_spread_target(direction)
+	if(direction == UP || direction == DOWN)
+		var/obj/structure/ladder/ladder = locate() in loc
+		if(!ladder)
+			return null
+		return get_turf(direction == UP ? ladder.up : ladder.down)
+
+	if(direction & UP)
+		var/turf/opening = get_step_multiz(src, UP)
+		if(!opening?.Enter(src))
+			return null
+		return get_step_multiz(src, direction)
+
+	var/turf/neighbor = get_step(src, direction)
+	if(!neighbor || !isopenspaceturf(neighbor))
+		return neighbor
+
+	// Descend only from the landing facing the last step of this staircase.
+	var/turf/below = get_step_multiz(neighbor, DOWN)
+	if(!below)
+		return null
+	var/obj/structure/stairs/lower_stairs = locate() in below
+	if(!lower_stairs || !lower_stairs.isTerminator() || lower_stairs.get_upper_landing() != loc)
+		return null
+	if(!can_z_move(DOWN, neighbor, below, z_move_flags = ZMOVE_ALLOW_ANCHORED) || !neighbor.Enter(src))
+		return null
+	return below
+
 /// Finds a target tile to spread to. If checks pass it will spread to it and also proc on_spread on target.
-/obj/structure/spacevine/proc/spread()
+/obj/structure/spacevine/proc/spread(direction)
 	if(isnull(master)) //If we've lost our controller, something has gone terribly wrong.
 		return
 
-	var/direction = pick(GLOB.cardinals)
-	var/turf/stepturf = get_step(src, direction)
+	var/list/directions = get_spread_directions()
+	if(isnull(direction))
+		direction = pick(directions)
+	else if(!(direction in directions))
+		return
+	var/turf/stepturf = get_spread_target(direction)
 	if(!istype(stepturf))
 		return
 
@@ -180,8 +229,10 @@
 			return
 	for(var/datum/spacevine_mutation/mutation in mutations)
 		mutation.on_spread(src, stepturf)
-		stepturf = get_step(src, direction)
 	var/obj/structure/spacevine/spawning_vine = master.spawn_spacevine_piece(stepturf, src)
+	if(direction == UP || direction == DOWN)
+		return // Ladder endpoints have no horizontal entry direction.
+	direction &= ~UP
 	if(NSCOMPONENT(direction))
 		spawning_vine.pixel_y = direction == NORTH ? -32 : 32
 		animate(spawning_vine, pixel_y = 0, time = 1 SECONDS)
