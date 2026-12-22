@@ -3,6 +3,36 @@
 		if(C.team_number == team_number)
 			return C
 
+/// All hulls share one area and z-level. Follow contiguous ship tiles, independent of sight or distance.
+/proc/get_local_abductor_console(atom/location)
+	var/turf/origin = get_turf(location)
+	var/area/centcom/abductor_ship/ship_area = origin?.loc
+	if(!istype(ship_area))
+		return
+	var/list/hull = list(origin)
+	for(var/index = 1, index <= length(hull), index++)
+		var/turf/tile = hull[index]
+		for(var/direction in GLOB.cardinals)
+			var/turf/neighbor = get_step(tile, direction)
+			if(neighbor?.loc == ship_area)
+				hull |= neighbor
+
+	var/obj/machinery/abductor/console/local_console
+	for(var/obj/machinery/abductor/console/ship as anything in get_abductor_ships())
+		if(!(get_turf(ship) in hull))
+			continue
+		if(local_console)
+			return
+		local_console = ship
+	return local_console
+
+/// An assigned team takes precedence even when the owner visits another ship.
+/proc/get_abductor_console_for(mob/living/recipient)
+	var/datum/antagonist/abductor/role = recipient.mind?.has_antag_datum(/datum/antagonist/abductor)
+	if(role)
+		return get_abductor_console(role.team.team_number)
+	return get_local_abductor_console(recipient)
+
 //Common
 
 /obj/machinery/abductor
@@ -69,7 +99,7 @@
 	if(!HAS_MIND_TRAIT(user, TRAIT_ABDUCTOR_TRAINING))
 		to_chat(user, span_warning("You start mashing alien buttons at random!"))
 		if(do_after(user,100, target = src))
-			TeleporterSend()
+			TeleporterSend(user)
 
 /obj/machinery/abductor/console/ui_status(mob/user, datum/ui_state/state)
 	if(!HAS_MIND_TRAIT(user, TRAIT_ABDUCTOR_KNOWLEDGE) && !isobserver(user))
@@ -120,7 +150,7 @@
 		data["credits"] = experiment.credits
 	data["pad"] = pad ? TRUE : FALSE
 	if(pad)
-		data["gizmo"] = gizmo && gizmo.marked_target_weakref?.resolve() ? TRUE : FALSE
+		data["gizmo"] = pad.can_transport(gizmo?.marked_target_weakref?.resolve())
 	data["vest"] = vest ? TRUE : FALSE
 	if(vest)
 		data["vest_mode"] = vest.mode
@@ -144,10 +174,10 @@
 					Dispense(AG.build_path, AG.cost)
 					return TRUE
 		if("teleporter_send")
-			TeleporterSend()
+			TeleporterSend(ui.user)
 			return TRUE
 		if("teleporter_retrieve")
-			TeleporterRetrieve()
+			TeleporterRetrieve(ui.user)
 			return TRUE
 		if("flip_vest")
 			FlipVest()
@@ -167,13 +197,12 @@
 			compact_mode = !compact_mode
 			return TRUE
 
-/obj/machinery/abductor/console/proc/TeleporterRetrieve()
-	var/mob/living/marked = gizmo.marked_target_weakref?.resolve()
-	if(pad && marked)
-		pad.Retrieve(marked)
+/obj/machinery/abductor/console/proc/TeleporterRetrieve(mob/user)
+	if(pad?.can_transport(user))
+		pad.Retrieve(gizmo?.marked_target_weakref?.resolve())
 
-/obj/machinery/abductor/console/proc/TeleporterSend()
-	if(pad)
+/obj/machinery/abductor/console/proc/TeleporterSend(mob/user)
+	if(pad?.can_transport(user))
 		pad.Send()
 
 /obj/machinery/abductor/console/proc/FlipVest()
@@ -247,7 +276,9 @@
 	if(G == gizmo && G.console == src)
 		return FALSE
 
-	if(G.console)
+	if(gizmo)
+		gizmo.console = null
+	if(G.console?.gizmo == G)
 		G.console.gizmo = null
 
 	gizmo = G

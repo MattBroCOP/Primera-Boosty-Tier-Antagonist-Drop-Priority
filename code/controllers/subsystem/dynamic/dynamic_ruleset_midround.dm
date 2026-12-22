@@ -640,10 +640,8 @@
 /datum/dynamic_ruleset/midround/from_ghosts/abductors/can_be_selected()
 	if(!..())
 		return FALSE
-	var/num_abductors = 0
-	for(var/datum/team/abductor_team/team in GLOB.antagonist_teams)
-		num_abductors++
-	return num_abductors < 4
+	// The first selection happens before prepare_execution loads the ship template.
+	return !LAZYACCESS(SSmapping.loaded_lazy_templates, LAZY_TEMPLATE_KEY_ABDUCTOR_SHIPS) || !isnull(get_free_abductor_ship())
 
 /datum/dynamic_ruleset/midround/from_ghosts/abductors/create_execute_args()
 	return list(new /datum/team/abductor_team())

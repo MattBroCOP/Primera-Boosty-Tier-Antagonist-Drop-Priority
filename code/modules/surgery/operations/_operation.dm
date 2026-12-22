@@ -1,3 +1,11 @@
+/// Only the implement used for this step can bypass the patient's clothing.
+/proc/is_surgery_zone_accessible(mob/living/patient, zone, tool)
+	if(isitem(tool))
+		var/obj/item/implement = tool
+		if(implement.item_flags & SURGERY_THROUGH_CLOTHES)
+			return TRUE
+	return patient.is_location_accessible(zone, IGNORED_OPERATION_CLOTHING_SLOTS)
+
 /**
  * Attempts to perform a surgery with whatever tool is passed
  *
@@ -44,7 +52,7 @@
 		// at this point we can be relatively sure they messed up so let's give a feedback message...
 		if (isliving(operating_on))
 			var/mob/living/patient = operating_on
-			if(!patient.is_location_accessible(operating_zone, IGNORED_OPERATION_CLOTHING_SLOTS))
+			if(!is_surgery_zone_accessible(patient, operating_zone, realtool))
 				patient.balloon_alert(src, "операционная зона перекрыта!")
 			else if(!IS_LYING_OR_CANNOT_LIE(patient))
 				patient.balloon_alert(src, "не лежит!")
@@ -480,7 +488,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 	if(get_tool_quality(tool) <= 0)
 		return FALSE
 
-	if(!is_available(operating_on, operated_zone))
+	if(!is_available(operating_on, operated_zone, tool))
 		return FALSE
 
 	if(isnull(patient))
@@ -540,7 +548,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 /**
  * Checks to see if this operation can be performed on the provided target
  */
-/datum/surgery_operation/proc/is_available(atom/movable/operating_on, operated_zone)
+/datum/surgery_operation/proc/is_available(atom/movable/operating_on, operated_zone, tool = null)
 	PROTECTED_PROC(TRUE)
 	SHOULD_CALL_PARENT(TRUE)
 
@@ -562,7 +570,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 	if(!state_check(operating_on))
 		return FALSE
 
-	if(!(operation_flags & OPERATION_IGNORE_CLOTHES) && !patient.is_location_accessible(operated_zone, IGNORED_OPERATION_CLOTHING_SLOTS))
+	if(!(operation_flags & OPERATION_IGNORE_CLOTHES) && !is_surgery_zone_accessible(patient, operated_zone, tool))
 		return FALSE
 
 	return TRUE
@@ -1267,7 +1275,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 	else if(required_biotype)
 		. += "пациент не должен быть роботом"
 
-/datum/surgery_operation/basic/is_available(mob/living/patient, operated_zone)
+/datum/surgery_operation/basic/is_available(mob/living/patient, operated_zone, tool = null)
 	SHOULD_NOT_OVERRIDE(TRUE)
 
 	if(target_zone && target_zone != operated_zone)
@@ -1335,7 +1343,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 		return null
 	return operating_on
 
-/datum/surgery_operation/limb/is_available(obj/item/bodypart/limb, operated_zone)
+/datum/surgery_operation/limb/is_available(obj/item/bodypart/limb, operated_zone, tool = null)
 	SHOULD_NOT_OVERRIDE(TRUE)
 
 	// targeting groin will redirect you to the chest
@@ -1397,7 +1405,7 @@ GLOBAL_DATUM_INIT(operations, /datum/operation_holder, new)
 /datum/surgery_operation/organ/get_patient(obj/item/organ/organ)
 	return organ.owner
 
-/datum/surgery_operation/organ/is_available(obj/item/organ/organ, operated_zone)
+/datum/surgery_operation/organ/is_available(obj/item/organ/organ, operated_zone, tool = null)
 	SHOULD_NOT_OVERRIDE(TRUE)
 
 	if(organ.zone != operated_zone) // this check prevents eyes from showing up in head operations

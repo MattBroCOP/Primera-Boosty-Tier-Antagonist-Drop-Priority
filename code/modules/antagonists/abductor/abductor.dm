@@ -89,7 +89,10 @@
 
 /// Set up abductor anatomy, team communication, equipment, and the ship spawn point.
 /datum/antagonist/abductor/proc/finalize_abductor()
-	//Equip
+	// Outfit hooks need the ship machinery before they link the vest, science tool and recall implant.
+	SSmapping.lazy_load_template(LAZY_TEMPLATE_KEY_ABDUCTOR_SHIPS)
+	if(QDELETED(src) || !ishuman(owner?.current))
+		return
 	var/mob/living/carbon/human/new_abductor = owner.current
 	new_abductor.set_species(/datum/species/abductor)
 	if(new_abductor.get_bodypart(BODY_ZONE_HEAD))
@@ -109,8 +112,6 @@
 
 		new_abductor.update_body_parts(update_limb_data = TRUE)
 
-	// We require that the template be loaded here, so call it in a blocking manner, if its already done loading, this won't block
-	SSmapping.lazy_load_template(LAZY_TEMPLATE_KEY_ABDUCTOR_SHIPS)
 	//Teleport to ship
 	for(var/obj/effect/landmark/abductor/LM in GLOB.landmarks_list)
 		if(istype(LM, landmark_type) && LM.team_number == team.team_number)
@@ -159,32 +160,124 @@
 
 	possible_operations |= ayy_operations
 
-/datum/antagonist/abductor/admin_add(datum/mind/new_owner,mob/admin)
-	var/list/current_teams = list()
-	for(var/datum/team/abductor_team/T in GLOB.antagonist_teams)
-		current_teams[T.name] = T
-	var/choice = tgui_input_list(admin,"Add to which team ?", "Abductor Teams", current_teams + "new team")
-	if (choice == "new team")
-		team = new
-		if(tgui_alert(admin, "Use a Custom Skin Color?", "Alien Spraypainter", list("Yes", "No")) == "Yes")
-			// Keep in mind the darker colors don't look all that great, but it's easier to just reference an existing color list than make a new one
-			var/colorchoice = tgui_input_list(admin, "Select Which Color?", "Alien Spraypainter", GLOB.color_list_ethereal + "Custom Color")
-			if(colorchoice == "Custom Color")
-				colorchoice = tgui_color_picker(admin, "Pick new color", "Alien Spraypainter", COLOR_WHITE)
-			else
-				colorchoice = GLOB.color_list_ethereal[colorchoice]
-			team.team_skincolor = colorchoice
-	else if(choice in current_teams)
-		team = current_teams[choice]
-	else
+/datum/antagonist/abductor/admin_add(datum/mind/new_owner, mob/admin)
+	SSmapping.lazy_load_template(LAZY_TEMPLATE_KEY_ABDUCTOR_SHIPS)
+	var/mob/living/carbon/human/recipient = new_owner?.current
+	if(!istype(recipient) || !check_rights_for(admin?.client, R_ADMIN))
 		return
-	new_owner.add_antag_datum(src)
-	log_admin("[key_name(usr)] made [key_name(new_owner)] [name] on [choice]!")
-	message_admins("[key_name_admin(usr)] made [key_name_admin(new_owner)] [name] on [choice] !")
+	var/obj/machinery/abductor/console/local_ship = get_local_abductor_console(recipient)
+	var/list/ships = list()
+	var/list/teams = list()
+	var/default_choice
+	for(var/obj/machinery/abductor/console/ship as anything in get_abductor_ships())
+		var/datum/team/abductor_team/crew = get_abductor_team(ship.team_number)
+		var/label = "Корабль №[ship.team_number] — [crew ? crew.name : "новая команда"]"
+		if(ship == local_ship)
+			label += " (здесь персонаж)"
+			default_choice = label
+		ships[label] = ship
+		teams[label] = crew
+
+	if(!length(ships))
+		to_chat(admin, span_warning("Не найдено кораблей абдукторов с рабочей площадкой."))
+		return
+	var/choice = tgui_input_list(admin, "Выберите корабль и команду для [recipient]", "Абдукторы", ships, default_choice)
+	if(!choice)
+		return
+	var/obj/machinery/abductor/console/selected_ship = ships[choice]
+	var/datum/team/abductor_team/selected_team = teams[choice]
+	var/skin_color
+	if(!selected_team && tgui_alert(admin, "Use a Custom Skin Color?", "Alien Spraypainter", list("Yes", "No")) == "Yes")
+		var/color_choice = tgui_input_list(admin, "Select Which Color?", "Alien Spraypainter", GLOB.color_list_ethereal + "Custom Color")
+		if(color_choice == "Custom Color")
+			skin_color = tgui_color_picker(admin, "Pick new color", "Alien Spraypainter", COLOR_WHITE)
+		else if(color_choice)
+			skin_color = GLOB.color_list_ethereal[color_choice]
+
+	// Another admin or a midround event may have claimed this ship while the prompts were open.
+	if(!check_rights_for(admin?.client, R_ADMIN) || QDELETED(recipient) || new_owner?.current != recipient)
+		return
+	if(!(selected_ship in get_abductor_ships()) || get_abductor_team(selected_ship.team_number) != selected_team)
+		to_chat(admin, span_warning("Состав команд изменился. Выберите корабль заново."))
+		return
+	if(new_owner.has_antag_datum(/datum/antagonist/abductor))
+		to_chat(admin, span_warning("У персонажа уже есть роль абдуктора. Используйте привязку к текущему кораблю."))
+		return
+	var/creating_team = !selected_team
+	if(creating_team)
+		selected_team = new(null, selected_ship.team_number)
+		if(skin_color)
+			selected_team.team_skincolor = skin_color
+	if(!new_owner.add_antag_datum(src, selected_team))
+		if(creating_team)
+			qdel(selected_team)
+		return
+	log_admin("[key_name(admin)] made [key_name(new_owner)] [name] on [choice]!")
+	message_admins("[key_name_admin(admin)] made [key_name_admin(new_owner)] [name] on [choice]!")
+
+/datum/antagonist/abductor/antag_panel_data()
+	. = ..()
+	. += "База — корабль №[team.team_number] ([team.name])"
 
 /datum/antagonist/abductor/get_admin_commands()
 	. = ..()
 	.["Equip"] = CALLBACK(src, PROC_REF(admin_equip))
+	if(get_bindable_ship())
+		.["Привязать к текущему кораблю"] = CALLBACK(src, PROC_REF(admin_bind_ship))
+
+/// The admin panel may still be open after the player moved or lost their role.
+/datum/antagonist/abductor/proc/get_bindable_ship()
+	if(!ishuman(owner?.current) || !(src in owner.antag_datums))
+		return
+	return get_local_abductor_console(owner.current)
+
+/// A teleport by itself can be temporary. Only change the player's team on explicit admin request.
+/datum/antagonist/abductor/proc/admin_bind_ship(mob/admin)
+	var/mob/living/carbon/human/recipient = owner?.current
+	if(!istype(recipient) || !check_rights_for(admin?.client, R_ADMIN))
+		return
+	var/obj/machinery/abductor/console/ship = get_bindable_ship()
+	if(!ship)
+		to_chat(admin, span_warning("Не удалось однозначно определить корабль абдуктора."))
+		return
+	var/datum/team/abductor_team/previous = team
+	var/datum/team/abductor_team/destination = get_abductor_team(ship.team_number)
+	var/prompt = "Привязать [recipient] к кораблю №[ship.team_number] ([destination ? destination.name : "новая команда"])? Это обновит привязку снаряжения на корабле."
+	if(tgui_alert(admin, prompt, "Абдукторы", list("Привязать", "Отмена")) != "Привязать")
+		return
+	if(QDELETED(src) || !check_rights_for(admin?.client, R_ADMIN) || QDELETED(recipient) || owner?.current != recipient)
+		return
+	if(team != previous || QDELETED(ship) || get_abductor_team(ship.team_number) != destination || !bind_to_ship(ship))
+		to_chat(admin, span_warning("Корабль или команда изменились. Проверьте положение персонажа и повторите привязку."))
+		return
+	log_admin("[key_name(admin)] bound [key_name(owner)] to abductor ship [team.team_number] ([team.name]).")
+	message_admins("[key_name_admin(admin)] bound [key_name_admin(owner)] to abductor ship [team.team_number] ([team.name]).")
+
+/// Transfer the existing role without respawning the player, duplicating gear or resetting implant cooldowns.
+/datum/antagonist/abductor/proc/bind_to_ship(obj/machinery/abductor/console/ship)
+	if(!ship || get_bindable_ship() != ship)
+		return FALSE
+	var/mob/living/carbon/human/recipient = owner.current
+	if(team.team_number != ship.team_number)
+		var/datum/team/abductor_team/destination = get_abductor_team(ship.team_number)
+		if(!destination)
+			destination = new(null, ship.team_number)
+		if(recipient.real_name == "[team.name] [sub_role]")
+			recipient.real_name = "[destination.name] [sub_role]"
+			recipient.update_appearance(UPDATE_NAME)
+		objectives -= team.objectives
+		team.remove_member(owner)
+		team = destination
+		team.add_member(owner)
+		objectives |= team.objectives
+
+	var/obj/item/organ/tongue/abductor/tongue = recipient.get_organ_slot(ORGAN_SLOT_TONGUE)
+	if(istype(tongue))
+		tongue.mothership = team.name
+	ship.link_equipment(recipient, outfit)
+	var/obj/item/implant/abductor/recall = locate() in recipient.implants
+	recall?.link_pad()
+	return TRUE
 
 /datum/antagonist/abductor/proc/admin_equip(mob/admin)
 	if(!ishuman(owner.current))
@@ -201,16 +294,42 @@
 /datum/team/abductor_team
 	member_name = "\improper Abductor"
 	var/team_number
-	var/static/team_count = 1
 	///List of all brainwashed victims' minds
 	var/list/datum/mind/abductees = list()
 	/// If we will recolor these aliens, this value gets changed. Has a really small chance to occur naturally, but admins can change this to anything they want.
 	var/team_skincolor = null
 
-/datum/team/abductor_team/New()
+/// Only mapped ships have numbered consoles and linked pads. Decorative consoles have neither.
+/proc/get_abductor_ships()
+	var/list/ships = list()
+	for(var/obj/machinery/abductor/console/ship as anything in SSmachines.get_machines_by_type_and_subtypes(/obj/machinery/abductor/console))
+		if(ship.team_number && ship.pad?.team_number == ship.team_number)
+			ships += ship
+	return ships
+
+/proc/get_abductor_team(ship_number)
+	for(var/datum/team/abductor_team/crew in GLOB.antagonist_teams)
+		if(crew.team_number == ship_number)
+			return crew
+
+/// A ship claimed out of order by an admin must not be assigned again by a midround event.
+/proc/get_free_abductor_ship()
+	for(var/obj/machinery/abductor/console/ship as anything in get_abductor_ships())
+		if(!get_abductor_team(ship.team_number))
+			return ship
+
+/datum/team/abductor_team/New(starting_members, ship_number)
 	..()
-	team_number = team_count++
-	name = "Mothership [pick(GLOB.greek_letters)]" //TODO Ensure unique and actual alieny names
+	team_number = ship_number
+	if(!team_number)
+		var/obj/machinery/abductor/console/ship = get_free_abductor_ship()
+		team_number = ship?.team_number
+	var/list/available_names = list()
+	for(var/letter in GLOB.greek_letters)
+		available_names += "Mothership [letter]"
+	for(var/datum/team/abductor_team/crew in GLOB.antagonist_teams)
+		available_names -= crew.name
+	name = length(available_names) ? pick(available_names) : "Mothership [team_number]"
 	add_objective(new /datum/objective/experiment)
 	// Some aliens can be green as a treat
 	if(prob(check_holidays(APRIL_FOOLS) ? 50 : 2) && isnull(team_skincolor))

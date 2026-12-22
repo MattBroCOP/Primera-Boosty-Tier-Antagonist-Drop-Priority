@@ -135,18 +135,26 @@
 	UNLINT(surgery.success(patient, user, hemostat, list("[OPERATION_BRUTE_HEAL]" = 10, "[OPERATION_BRUTE_MULTIPLIER]" = 0.1)))
 	TEST_ASSERT(patient.get_brute_loss() < 100, "Tending brute wounds didn't lower brute damage ([patient.get_brute_loss()])")
 
-	// Test that wearing clothing lowers heal amount
+	// Damage only the chest so treating a random damaged body part always heals the same injury.
 	var/mob/living/carbon/human/naked_patient = allocate(/mob/living/carbon/human/consistent)
-	naked_patient.take_overall_damage(100)
+	naked_patient.get_bodypart(BODY_ZONE_CHEST).receive_damage(30, wound_bonus = CANT_WOUND)
 
 	var/mob/living/carbon/human/clothed_patient = allocate(/mob/living/carbon/human/consistent)
 	clothed_patient.equipOutfit(/datum/outfit/job/doctor, TRUE)
-	clothed_patient.take_overall_damage(100)
+	clothed_patient.get_bodypart(BODY_ZONE_CHEST).receive_damage(30, wound_bonus = CANT_WOUND)
 
 	UNLINT(surgery.success(naked_patient, user, hemostat, list("[OPERATION_BRUTE_HEAL]" = 10, "[OPERATION_BRUTE_MULTIPLIER]" = 0.1)))
 	UNLINT(surgery.success(clothed_patient, user, hemostat, list("[OPERATION_BRUTE_HEAL]" = 10, "[OPERATION_BRUTE_MULTIPLIER]" = 0.1)))
 
 	TEST_ASSERT(naked_patient.get_brute_loss() < clothed_patient.get_brute_loss(), "Naked patient did not heal more from wounds tending than a clothed patient")
+
+	// A clothed patient gets the same treatment with an alien hemostat as an uncovered one.
+	var/obj/item/hemostat/alien/alien_hemostat = allocate(/obj/item/hemostat/alien)
+	var/mob/living/carbon/human/alien_tool_patient = allocate(/mob/living/carbon/human/consistent)
+	alien_tool_patient.equipOutfit(/datum/outfit/job/doctor, TRUE)
+	alien_tool_patient.get_bodypart(BODY_ZONE_CHEST).receive_damage(30, wound_bonus = CANT_WOUND)
+	UNLINT(surgery.success(alien_tool_patient, user, alien_hemostat, list("[OPERATION_BRUTE_HEAL]" = 10, "[OPERATION_BRUTE_MULTIPLIER]" = 0.1)))
+	TEST_ASSERT_EQUAL(alien_tool_patient.get_brute_loss(), naked_patient.get_brute_loss(), "An alien hemostat received the clothing penalty.")
 
 /// Tests items-as-prosthetic-limbs can apply
 /datum/unit_test/prosthetic_item
@@ -231,6 +239,58 @@
 		TEST_FAIL("Make incision operation was not found among available operations despite being available")
 	else
 		TEST_FAIL("Make incision operation was not available when it should have been")
+
+/// An ordinary surgeon can use alien tools through clothing without exposing the zone to other tools.
+/datum/unit_test/alien_surgical_tools/Run()
+	var/mob/living/carbon/human/patient = allocate(/mob/living/carbon/human/consistent)
+	var/mob/living/carbon/human/surgeon = allocate(/mob/living/carbon/human/consistent)
+	var/obj/item/scalpel/alien/scalpel = allocate(/obj/item/scalpel/alien)
+	var/obj/item/scalpel/ordinary = allocate(/obj/item/scalpel)
+	var/obj/item/bodypart/chest = patient.get_bodypart(BODY_ZONE_CHEST)
+	patient.underwear = /datum/sprite_accessory/clothing/underwear/male_briefs::name
+	patient.socks = /datum/sprite_accessory/clothing/socks/black_knee::name
+	patient.update_body()
+	TEST_ASSERT_NOTNULL(patient.w_underwear, "Missing physical underwear.")
+	TEST_ASSERT_NOTNULL(patient.w_socks, "Missing physical socks.")
+	ADD_TRAIT(patient, TRAIT_READY_TO_OPERATE, TRAIT_SOURCE_UNIT_TESTS)
+	ADD_TRAIT(chest, TRAIT_READY_TO_OPERATE, TRAIT_SOURCE_UNIT_TESTS)
+	ADD_TRAIT(patient.get_bodypart(BODY_ZONE_L_LEG), TRAIT_READY_TO_OPERATE, TRAIT_SOURCE_UNIT_TESTS)
+	patient.set_body_position(LYING_DOWN)
+	for(var/zone in list(BODY_ZONE_PRECISE_GROIN, BODY_ZONE_L_LEG, BODY_ZONE_CHEST))
+		if(zone == BODY_ZONE_CHEST)
+			patient.undershirt = /datum/sprite_accessory/clothing/undershirt/sports_bra::name
+			patient.update_body()
+			TEST_ASSERT_NOTNULL(patient.w_undershirt, "Missing physical undershirt.")
+		TEST_ASSERT(!patient.is_location_accessible(zone), "Underclothing did not cover [zone].")
+		TEST_ASSERT(length(surgeon.get_available_operations(patient, scalpel, zone)), "Alien scalpel blocked by underclothing on [zone].")
+		TEST_ASSERT(!length(surgeon.get_available_operations(patient, ordinary, zone)), "Ordinary scalpel bypassed underclothing on [zone].")
+
+	TEST_ASSERT(patient.equip_to_slot_if_possible(allocate(/obj/item/clothing/under/color/grey), ITEM_SLOT_ICLOTHING), "Could not equip uniform.")
+	TEST_ASSERT(patient.equip_to_slot_if_possible(allocate(/obj/item/clothing/suit/armor/vest), ITEM_SLOT_OCLOTHING), "Could not equip armor.")
+	var/datum/surgery_operation/incision = GLOB.operations.operations_by_typepath[/datum/surgery_operation/limb/incise_skin]
+	patient.set_body_position(STANDING_UP)
+	TEST_ASSERT(!incision.check_availability(patient, chest, surgeon, scalpel, BODY_ZONE_CHEST), "Alien scalpel bypassed positioning.")
+	patient.set_body_position(LYING_DOWN)
+	TEST_ASSERT(incision.check_availability(patient, chest, surgeon, scalpel, BODY_ZONE_CHEST), "Armor blocked the alien scalpel.")
+	chest.add_surgical_state(SURGERY_SKIN_CUT)
+	TEST_ASSERT(!incision.check_availability(patient, chest, surgeon, scalpel, BODY_ZONE_CHEST), "Alien scalpel bypassed surgical state.")
+	var/list/steps = list(
+		/datum/surgery_operation/limb/retract_skin = /obj/item/retractor/alien,
+		/datum/surgery_operation/limb/clamp_bleeders = /obj/item/hemostat/alien,
+		/datum/surgery_operation/limb/saw_bones = /obj/item/circular_saw/alien,
+		/datum/surgery_operation/limb/drill_bones = /obj/item/surgicaldrill/alien,
+		/datum/surgery_operation/limb/close_skin = /obj/item/cautery/alien,
+	)
+	for(var/step in steps)
+		var/datum/surgery_operation/operation = GLOB.operations.operations_by_typepath[step]
+		var/obj/item/tool_path = steps[step]
+		var/obj/item/alien_tool = allocate(tool_path)
+		var/obj/item/ordinary_tool = allocate(tool_path::parent_type)
+		TEST_ASSERT(operation.check_availability(patient, chest, surgeon, alien_tool, BODY_ZONE_CHEST), "[tool_path] blocked by clothing.")
+		TEST_ASSERT(!operation.check_availability(patient, chest, surgeon, ordinary_tool, BODY_ZONE_CHEST), "[ordinary_tool.type] bypassed clothing.")
+		if(step == /datum/surgery_operation/limb/retract_skin)
+			chest.remove_surgical_state(SURGERY_SKIN_CUT)
+			chest.add_surgical_state(SURGERY_SKIN_OPEN|SURGERY_VESSELS_UNCLAMPED)
 
 /// Checks is_location_accessible works as intended
 /datum/unit_test/location_accessibility

@@ -60,6 +60,8 @@
 	var/mob/living/carbon/human/C = owner
 	var/mob/eye/camera/remote/remote_eye = C.remote_control
 	var/obj/machinery/abductor/pad/P = target
+	if(!P.can_transport(owner))
+		return
 
 	var/area/target_area = get_area(remote_eye)
 	if((target_area.area_flags & NOTELEPORT) && !istype(target_area, /area/centcom/abductor_ship))
@@ -85,7 +87,7 @@
 		return
 	var/obj/machinery/abductor/console/console = target
 
-	console.TeleporterRetrieve()
+	console.TeleporterRetrieve(owner)
 
 /datum/action/innate/teleport_self
 ///Is the amount of time required between uses
@@ -104,6 +106,8 @@
 	var/mob/living/carbon/human/C = owner
 	var/mob/eye/camera/remote/remote_eye = C.remote_control
 	var/obj/machinery/abductor/pad/P = target
+	if(!P.can_transport(owner))
+		return
 
 	var/area/target_area = get_area(remote_eye)
 	if((target_area.area_flags & NOTELEPORT) && !istype(target_area, /area/centcom/abductor_ship))

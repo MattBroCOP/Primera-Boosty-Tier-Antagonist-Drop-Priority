@@ -189,7 +189,7 @@
 
 	var/dead_multiplier = patient.stat == DEAD ? 0.2 : 1.0
 	var/accessibility_modifier = 1.0
-	if(!patient.is_location_accessible(BODY_ZONE_CHEST, IGNORED_OPERATION_CLOTHING_SLOTS))
+	if(!is_surgery_zone_accessible(patient, BODY_ZONE_CHEST, tool))
 		accessibility_modifier = 0.55
 		user_msg += " насколько это возможно, пока [patient.ru_p_they()] [patient.ru_p_have()] на себе одежду"
 		target_msg += " насколько это возможно, пока [patient.ru_p_they()] [patient.ru_p_have()] на себе одежду"

@@ -80,6 +80,8 @@
 #define WEAPON_DESCRIPTION_INITIALIZED (1<<18)
 /// MODsuits can overslot these items
 #define CAN_BE_OVERSLOT (1<<19)
+/// This implement can operate through clothing for the step in which it is used.
+#define SURGERY_THROUGH_CLOTHES (1<<20)
 
 // Flags for contraband_type_categories on /obj/item.
 

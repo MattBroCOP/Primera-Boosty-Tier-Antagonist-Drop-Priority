@@ -7,24 +7,17 @@
 	ear_right = /obj/item/radio/headset/abductor // BANDASTATION EDIT - Dual ear slots
 	// AI EDIT END
 
-/datum/outfit/abductor/proc/link_to_console(mob/living/carbon/human/H, team_number)
-	var/datum/antagonist/abductor/A = H.mind.has_antag_datum(/datum/antagonist/abductor)
-	if(!team_number && A)
-		team_number = A.team.team_number
-	if(!team_number)
-		team_number = 1
+/// Link existing equipment as well as a newly issued outfit. The tool may already be in hand.
+/obj/machinery/abductor/console/proc/link_equipment(mob/living/carbon/human/user, gear_type)
+	var/obj/item/clothing/suit/armor/abductor/vest/suit = user.get_item_by_slot(ITEM_SLOT_OCLOTHING)
+	if(istype(suit))
+		AddVest(suit)
+		ADD_TRAIT(suit, TRAIT_NODROP, ABDUCTOR_VEST_TRAIT)
 
-	var/obj/machinery/abductor/console/console = get_abductor_console(team_number)
-	if(console)
-		var/obj/item/clothing/suit/armor/abductor/vest/V = locate() in H
-		if(V)
-			console.AddVest(V)
-			ADD_TRAIT(V, TRAIT_NODROP, ABDUCTOR_VEST_TRAIT)
-
-		var/obj/item/storage/backpack/B = locate() in H
-		if(B)
-			for(var/obj/item/abductor/gizmo/G in B.contents)
-				console.AddGizmo(G)
+	if(ispath(gear_type, /datum/outfit/abductor/scientist))
+		var/obj/item/abductor/gizmo/tool = locate() in user.get_all_gear()
+		if(tool)
+			AddGizmo(tool)
 
 /datum/outfit/abductor/post_equip(mob/living/carbon/human/user, visuals_only = FALSE)
 	. = ..()
@@ -32,7 +25,8 @@
 		return
 
 	if(!isnull(user.mind))
-		link_to_console(user)
+		var/obj/machinery/abductor/console/console = get_abductor_console_for(user)
+		console?.link_equipment(user, type)
 
 	var/obj/item/melee/baton/abductor/batong = locate() in user
 	if(!isnull(batong))
@@ -66,11 +60,21 @@
 		/obj/item/abductor/gizmo = 1
 		)
 
+/// Assigning the role after issuing the outfit must keep the original tool and its mark.
+/datum/outfit/abductor/scientist/equip_storage_contents(mob/living/carbon/human/user, list/contents, destination, slot, datum/storage/box_storage, mob/living/carbon/human/dummy/outfit_check/check)
+	if(slot == ITEM_SLOT_BACK && (locate(/obj/item/abductor/gizmo) in user.get_all_gear()))
+		contents = contents - /obj/item/abductor/gizmo
+	return ..()
+
 /datum/outfit/abductor/scientist/post_equip(mob/living/carbon/human/user, visuals_only = FALSE)
 	. = ..()
 	if(!visuals_only && !isnull(user.mind))
-		var/obj/item/implant/abductor/beamplant = new /obj/item/implant/abductor(user)
-		beamplant.implant(user)
+		var/obj/item/implant/abductor/beamplant = locate() in user.implants
+		if(beamplant)
+			beamplant.link_pad()
+		else
+			beamplant = new(user)
+			beamplant.implant(user)
 
 /datum/outfit/abductor/scientist/onemanteam
 	name = "Abductor Scientist (w/ agent gear)"

@@ -74,7 +74,17 @@
 		console.AddSnapshot(target)
 		to_chat(user, span_notice("You scan [target] and add [target.p_them()] to the database."))
 
+/obj/item/abductor/gizmo/proc/can_mark(atom/target, mob/living/user)
+	if(!isliving(target))
+		return FALSE
+	if(!console?.pad?.can_transport(user) || !console.pad.can_transport(target))
+		to_chat(user, span_warning("Этот телепорт не может перемещать абдукторов с другого корабля."))
+		return FALSE
+	return TRUE
+
 /obj/item/abductor/gizmo/proc/mark(atom/target, mob/living/user)
+	if(!can_mark(target, user))
+		return
 	var/mob/living/marked = marked_target_weakref?.resolve()
 	if(marked == target)
 		to_chat(user, span_warning("This specimen is already marked!"))
@@ -90,7 +100,7 @@
 		to_chat(user, span_warning("You need to be next to the specimen to prepare it for transport!"))
 		return
 	to_chat(user, span_notice("You begin preparing [target] for transport..."))
-	if(do_after(user, 10 SECONDS, target = target))
+	if(do_after(user, 10 SECONDS, target = target) && can_mark(target, user))
 		marked_target_weakref = WEAKREF(target)
 		to_chat(user, span_notice("You finish preparing [target] for transport."))
 
@@ -577,6 +587,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	icon_angle = 180
 	surgical_tray_overlay = "scalpel_alien"
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
@@ -586,6 +597,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	surgical_tray_overlay = "hemostat_alien"
 	icon_angle = 180
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
@@ -595,6 +607,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	surgical_tray_overlay = "retractor_alien"
 	icon_angle = 180
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
@@ -604,6 +617,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	surgical_tray_overlay = "saw_alien"
 	icon_angle = 180
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT * 5, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 1.25, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
@@ -613,6 +627,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	surgical_tray_overlay = "drill_alien"
 	icon_angle = 180
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT * 5, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 1.25, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
@@ -623,6 +638,7 @@ Return to step 11 of normal process."}
 	icon = 'icons/obj/antags/abductor.dmi'
 	surgical_tray_overlay = "cautery_alien"
 	icon_angle = 180
+	item_flags = parent_type::item_flags | SURGERY_THROUGH_CLOTHES
 	toolspeed = 0.25
 	custom_materials = list(/datum/material/iron = SHEET_MATERIAL_AMOUNT, /datum/material/silver = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/titanium = SHEET_MATERIAL_AMOUNT * 0.75, /datum/material/plasma = HALF_SHEET_MATERIAL_AMOUNT)
 
