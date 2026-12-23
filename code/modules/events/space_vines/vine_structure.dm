@@ -210,8 +210,8 @@
 	var/turf/below = get_step_multiz(neighbor, DOWN)
 	if(!below)
 		return null
-	var/obj/structure/stairs/lower_stairs = locate() in below
-	if(!lower_stairs || !lower_stairs.isTerminator() || lower_stairs.dir != REVERSE_DIR(direction))
+	var/obj/structure/stairs/stairs = locate() in below
+	if(!stairs || !stairs.isTerminator() || stairs.dir != REVERSE_DIR(direction))
 		return null
 	if(!can_z_move(DOWN, neighbor, below, z_move_flags = ZMOVE_ALLOW_ANCHORED))
 		return null
