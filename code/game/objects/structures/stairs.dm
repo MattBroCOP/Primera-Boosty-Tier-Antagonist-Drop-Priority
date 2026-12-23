@@ -266,13 +266,8 @@
 #undef POINT_X_COMPONENT
 #undef POINT_Y_COMPONENT
 
-/// The upper landing is one step beyond the opening, including on virtual decks.
-/obj/structure/stairs/proc/get_upper_landing()
-	return get_step_multiz(src, dir | UP)
-
 /obj/structure/stairs/Cross(atom/movable/AM)
-	// get_dir alone cannot distinguish the upper landing from the wrong side of the stairs.
-	if(get_dir(src, AM) == dir && isTerminator() && get_turf(AM) != get_upper_landing())
+	if(isTerminator() && (get_dir(src, AM) == dir))
 		return FALSE
 	return ..()
 
@@ -284,7 +279,7 @@
 	if(!climber.can_z_move(UP, get_turf(src), checking, z_move_flags = ZMOVE_ALLOW_BUCKLED))
 		climber.set_currently_z_moving(FALSE, TRUE)
 		return
-	var/turf/target = get_upper_landing()
+	var/turf/target = get_step_multiz(src, dir|UP)
 	if(istype(target) && !climber.can_z_move(DOWN, target, z_move_flags = ZMOVE_FALL_FLAGS)) //Don't throw them into a tile that will just dump them back down.
 		if(!climber.zMove(target = target, z_move_flags = ZMOVE_STAIRS_FLAGS))
 			return

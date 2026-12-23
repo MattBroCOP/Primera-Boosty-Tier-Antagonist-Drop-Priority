@@ -171,50 +171,62 @@
 		directions += (stairs.dir | UP)
 	return directions
 
+/// Virtual decks can be offset, so Enter(src) would infer the wrong edge from the vine's coordinates.
+/obj/structure/spacevine/proc/can_spread_between_decks(turf/tile, border_dir)
+	if(!tile || !tile.CanPass(src, border_dir))
+		return FALSE
+	for(var/atom/movable/obstacle as anything in tile.contents)
+		// When leaving the landing only its shared edge with the opening matters.
+		if(tile == loc && !(obstacle.flags_1 & ON_BORDER_1))
+			continue
+		if(!obstacle.CanPass(src, border_dir))
+			return FALSE
+	return TRUE
+
 /// Follow ladder links and the actual stair landing. Never plant a vine in the opening itself.
 /obj/structure/spacevine/proc/get_spread_target(direction)
 	if(direction == UP || direction == DOWN)
 		var/obj/structure/ladder/ladder = locate() in loc
 		if(!ladder)
 			return null
-		return get_turf(direction == UP ? ladder.up : ladder.down)
+		var/turf/endpoint = get_turf(direction == UP ? ladder.up : ladder.down)
+		return can_spread_between_decks(endpoint, NONE) ? endpoint : null
 
 	if(direction & UP)
 		var/turf/opening = get_step_multiz(src, UP)
-		if(!opening?.Enter(src))
+		var/stair_dir = direction & ~UP
+		if(!can_spread_between_decks(opening, stair_dir))
 			return null
-		return get_step_multiz(src, direction)
+		var/turf/landing = get_step(opening, stair_dir)
+		return can_spread_between_decks(landing, REVERSE_DIR(stair_dir)) ? landing : null
 
 	var/turf/neighbor = get_step(src, direction)
-	if(!neighbor || !isopenspaceturf(neighbor))
-		return neighbor
+	if(!neighbor || isspaceturf(neighbor))
+		return null
+	if(!isopenspaceturf(neighbor))
+		return neighbor.Enter(src) ? neighbor : null
 
 	// Descend only from the landing facing the last step of this staircase.
 	var/turf/below = get_step_multiz(neighbor, DOWN)
 	if(!below)
 		return null
 	var/obj/structure/stairs/lower_stairs = locate() in below
-	if(!lower_stairs || !lower_stairs.isTerminator() || lower_stairs.get_upper_landing() != loc)
+	if(!lower_stairs || !lower_stairs.isTerminator() || lower_stairs.dir != REVERSE_DIR(direction))
 		return null
-	if(!can_z_move(DOWN, neighbor, below, z_move_flags = ZMOVE_ALLOW_ANCHORED) || !neighbor.Enter(src))
+	if(!can_z_move(DOWN, neighbor, below, z_move_flags = ZMOVE_ALLOW_ANCHORED))
 		return null
-	return below
+	if(!can_spread_between_decks(loc, direction) || !neighbor.Enter(src))
+		return null
+	return can_spread_between_decks(below, NONE) ? below : null
 
 /// Finds a target tile to spread to. If checks pass it will spread to it and also proc on_spread on target.
-/obj/structure/spacevine/proc/spread(direction)
+/obj/structure/spacevine/proc/spread()
 	if(isnull(master)) //If we've lost our controller, something has gone terribly wrong.
 		return
 
-	var/list/directions = get_spread_directions()
-	if(isnull(direction))
-		direction = pick(directions)
-	else if(!(direction in directions))
-		return
+	var/direction = pick(get_spread_directions())
 	var/turf/stepturf = get_spread_target(direction)
-	if(!istype(stepturf))
-		return
-
-	if(is_space_or_openspace(stepturf) || !stepturf.Enter(src))
+	if(!istype(stepturf) || is_space_or_openspace(stepturf))
 		return
 	if(ischasm(stepturf) && !HAS_TRAIT(stepturf, TRAIT_CHASM_STOPPED))
 		return

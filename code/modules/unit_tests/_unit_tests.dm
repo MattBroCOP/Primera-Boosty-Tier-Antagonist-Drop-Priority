@@ -414,7 +414,6 @@
 #include "slapcrafting.dm"
 #include "slime_mood.dm"
 #include "slips.dm"
-#include "spacevine.dm"
 #include "spawn_humans.dm"
 #include "spawn_mobs.dm"
 #include "species_change_clothing.dm"
